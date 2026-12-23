@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SCAN RACE — Fast-Paced Grocery Checkout Arcade</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- TOP ARCADE HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-left">
+        <button id="btn-menu" class="icon-btn" title="Back to Menu" aria-label="Menu">☰</button>
+        <div class="mode-pill">
+          <span id="hud-mode-badge" class="mode-tag">EXPRESS</span>
+          <span id="hud-stage-name" class="mode-name">Quick Lunch</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="timer-box" class="timer-box">
+          <span class="timer-label">TIME</span>
+          <span id="hud-timer" class="timer-value">30.0</span>
+        </div>
+        <div class="progress-box">
+          <span id="hud-progress-label" class="progress-label">LEFT</span>
+          <span id="hud-progress" class="progress-value">6</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="score-block">
+          <div class="score-row">
+            <span id="hud-score" class="score-value">0</span>
+            <span id="hud-combo-badge" class="combo-badge">1×</span>
+          </div>
+          <div class="bars-stack">
+            <div class="meter-track combo-track" title="Combo Timer">
+              <div id="combo-bar" class="meter-fill combo-fill"></div>
+            </div>
+            <div class="meter-track turbo-track" title="Turbo Lane Meter">
+              <div id="turbo-bar" class="meter-fill turbo-fill"></div>
+              <span id="turbo-label" class="turbo-mini-label">TURBO</span>
+            </div>
+          </div>
+        </div>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- MAIN PLAYFIELD -->
+    <main id="game-stage" class="game-stage">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- TURBO LANE BANNER -->
+      <div id="turbo-banner" class="turbo-banner hidden">
+        ⚡ TURBO LANE · 2× SCORE · AUTO-BAG &amp; AUTO-WEIGH ⚡
+      </div>
+
+      <!-- CLEANUP OVERLAY (FRAGILE SHATTER) -->
+      <div id="cleanup-banner" class="cleanup-banner hidden">
+        🧽 CLEANUP ON LANE 4!
+      </div>
+
+      <!-- EXPRESS PLU KEYPAD OVERLAY (APPEARS WHEN PRODUCE IS ON SCALE) -->
+      <aside id="plu-panel" class="plu-panel hidden" aria-label="Produce PLU Keypad">
+        <div class="plu-header">
+          <div class="plu-item-info">
+            <span id="plu-item-icon" class="plu-icon">🍌</span>
+            <div>
+              <div id="plu-item-name" class="plu-name">Organic Bananas</div>
+              <div id="plu-item-weight" class="plu-weight">SCALE: 1.42 lb</div>
+            </div>
+          </div>
+          <div class="plu-sticker">
+            <span class="plu-sticker-tag">PLU</span>
+            <span id="plu-target-code" class="plu-target-code">4011</span>
+          </div>
+        </div>
+        <div id="plu-display" class="plu-display">
+          <span class="plu-slot" data-idx="0">_</span>
+          <span class="plu-slot" data-idx="1">_</span>
+          <span class="plu-slot" data-idx="2">_</span>
+          <span class="plu-slot" data-idx="3">_</span>
+        </div>
+        <div class="plu-grid" id="plu-grid">
+          <button class="plu-key" data-digit="1">1</button>
+          <button class="plu-key" data-digit="2">2</button>
+          <button class="plu-key" data-digit="3">3</button>
+          <button class="plu-key" data-digit="4">4</button>
+          <button class="plu-key" data-digit="5">5</button>
+          <button class="plu-key" data-digit="6">6</button>
+          <button class="plu-key" data-digit="7">7</button>
+          <button class="plu-key" data-digit="8">8</button>
+          <button class="plu-key" data-digit="9">9</button>
+          <button class="plu-key plu-key-clear" data-action="clear">CLR</button>
+          <button class="plu-key" data-digit="0">0</button>
+          <button class="plu-key plu-key-back" data-action="back">⌫</button>
+        </div>
+        <div class="plu-hint">Tap digits or use keyboard 0–9</div>
+      </aside>
+
+      <!-- QUICK CONTROLS HINT PILL -->
+      <div id="controls-hint" class="controls-hint hidden">
+        <span>👆 Drag/Swipe from belt</span>
+        <span>🔄 Drag item or Scroll/WASD to align barcode</span>
+        <span>🛍️ Flick to bag (gentle for fragile!)</span>
+      </div>
+    </main>
+
+    <!-- START / MODE SELECT OVERLAY -->
+    <section id="menu-overlay" class="overlay">
+      <div class="menu-card">
+        <div class="brand-header">
+          <div class="barcode-logo" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <h1 class="game-title">SCAN <span>RACE</span></h1>
+          <p class="game-subtitle">GRAB · SPIN · BEEP · BAG</p>
+        </div>
+
+        <div class="how-to-strip">
+          <div class="how-step">
+            <span class="how-icon">🛒</span>
+            <strong>1. Grab</strong>
+            <small>Swipe items from belt to scanner</small>
+          </div>
+          <div class="how-step">
+            <span class="how-icon">🔄</span>
+            <strong>2. Spin 3D</strong>
+            <small>Align barcode with laser beam</small>
+          </div>
+          <div class="how-step">
+            <span class="how-icon">🛍️</span>
+            <strong>3. Bag Fast</strong>
+            <small>Flick to bag — gentle for fragile!</small>
+          </div>
+          <div class="how-step">
+            <span class="how-icon">⚖️</span>
+            <strong>4. PLU &amp; Rub</strong>
+            <small>Type produce PLU; rub crinkled bags</small>
+          </div>
+        </div>
+
+        <div class="mode-tabs" role="tablist">
+          <button class="mode-tab active" data-tab="express">⚡ Express Lane</button>
+          <button class="mode-tab" data-tab="rush">🔥 Rush Hour</button>
+          <button class="mode-tab" data-tab="daily">📅 Daily Cart</button>
+        </div>
+
+        <!-- TAB: EXPRESS LANE STAGES -->
+        <div id="tab-express" class="tab-panel active">
+          <div id="express-stage-list" class="stage-grid"></div>
+        </div>
+
+        <!-- TAB: RUSH HOUR -->
+        <div id="tab-rush" class="tab-panel">
+          <div class="special-mode-card">
+            <div class="special-mode-copy">
+              <h3>🔥 Endless Shift — Rush Hour</h3>
+              <p>Clear back-to-back shopper carts before the clock hits zero. Swipe customer divider bars up to rip receipts for <strong>+Time</strong>, and catch fluttering <strong>Bonus Coupons</strong>!</p>
+              <div class="best-record">Best Score: <strong id="rush-best-score">0</strong> · Best Wave: <strong id="rush-best-wave">0</strong></div>
+            </div>
+            <button id="btn-start-rush" class="primary-btn">START SHIFT ▶</button>
+          </div>
+        </div>
+
+        <!-- TAB: DAILY EXPRESS -->
+        <div id="tab-daily" class="tab-panel">
+          <div class="special-mode-card">
+            <div class="special-mode-copy">
+              <h3>📅 Daily Express Challenge <span id="daily-date-badge" class="date-chip"></span></h3>
+              <p>A seeded 12-item Express cart shared for today—identical items, obstacles, and starting 3D barcode angles. Race for your fastest clear time and highest combo!</p>
+              <div class="best-record">Today's Best: <strong id="daily-best-score">—</strong> · Fastest: <strong id="daily-best-time">—</strong></div>
+            </div>
+            <button id="btn-start-daily" class="primary-btn">PLAY TODAY'S CART ▶</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- END-OF-RUN SUMMARY MODAL -->
+    <section id="result-overlay" class="overlay hidden">
+      <div class="result-card">
+        <div id="result-badge" class="result-badge">SHIFT COMPLETE</div>
+        <h2 id="result-title" class="result-title">Express Cleared!</h2>
+        <div id="result-stars" class="result-stars">★★★</div>
+
+        <div class="receipt-box">
+          <div class="receipt-top">=== SCAN RACE RECEIPT ===</div>
+          <div class="receipt-row"><span>Items Processed</span><strong id="res-items">0</strong></div>
+          <div class="receipt-row"><span>Max Combo Streak</span><strong id="res-streak">0</strong></div>
+          <div class="receipt-row"><span>Laser Lock Snaps</span><strong id="res-snaps">0</strong></div>
+          <div class="receipt-row"><span>Fragile Broken</span><strong id="res-broken">0</strong></div>
+          <div class="receipt-row"><span>Time Bonus</span><strong id="res-time-bonus">+0</strong></div>
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-row total"><span>FINAL SCORE</span><strong id="res-score">0</strong></div>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-replay" class="primary-btn">PLAY AGAIN ↻</button>
+          <button id="btn-next-stage" class="secondary-btn hidden">NEXT STAGE ▶</button>
+          <button id="btn-result-menu" class="ghost-btn">MENU</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/renderer3d.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
