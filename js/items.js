@@ -304,6 +304,19 @@
       basePoints: 225,
       needsAttendant: true,
       colors: { primary: '#ea580c', secondary: '#fde047', accent: '#ffedd5', text: '#7c2d12' }
+    },
+    candy: {
+      id: 'candy',
+      name: 'Impulse Choco Bar',
+      shortLabel: 'IMPULSE!',
+      emoji: '🍫',
+      category: 'standard',
+      shape: 'box',
+      dims: [1.34, 0.62, 0.28],
+      price: 1.99,
+      basePoints: 160,
+      isImpulse: true,
+      colors: { primary: '#7c2d12', secondary: '#facc15', accent: '#fef08a', text: '#fef08a' }
     }
   };
 
@@ -410,7 +423,8 @@
         orange: { name: 'Aggressive Citrus', shortLabel: 'ORB-ANGE', tagline: 'ZESTY!!', art: 'produce_fun' },
         dragonfruit: { name: 'Spiky Mythic Fruit', shortLabel: 'DRAGON?!', tagline: 'HOT STUFF', art: 'produce_fun' },
         cider: { name: 'Fancy Grape Fizz', shortLabel: 'FANCY FIZZ', tagline: 'PINKIES UP', art: 'top_hat' },
-        mystery: { name: 'Mystery Manager Box', shortLabel: 'WHO KNOWS?', tagline: '50% OFF!!', art: 'sweat_q' }
+        mystery: { name: 'Mystery Manager Box', shortLabel: 'WHO KNOWS?', tagline: '50% OFF!!', art: 'sweat_q' },
+        candy: { name: 'Checkout Temptation', shortLabel: 'CHOCO-TRAP', tagline: 'KID SAW IT', art: 'cereal_goofy' }
       }
     },
     classic: {
@@ -437,7 +451,8 @@
         orange: { name: 'Navel Oranges', shortLabel: 'ORANGES', tagline: 'CITRUS', art: 'produce_clean' },
         dragonfruit: { name: 'Dragonfruit', shortLabel: 'DRAGONFRUIT', tagline: 'TROPICAL', art: 'produce_clean' },
         cider: { name: 'Sparkling Cider 4-Pk', shortLabel: 'CIDER 4PK', tagline: 'NON-ALC', art: 'classic_bubbles' },
-        mystery: { name: 'Manager Clearance', shortLabel: 'CLEARANCE', tagline: 'MARKED DOWN', art: 'classic_tag' }
+        mystery: { name: 'Manager Clearance', shortLabel: 'CLEARANCE', tagline: 'MARKED DOWN', art: 'classic_tag' },
+        candy: { name: 'Milk Chocolate Bar', shortLabel: 'CHOCO BAR', tagline: 'CHECKOUT', art: 'classic_tag' }
       }
     },
     gourmet: {
@@ -464,10 +479,112 @@
         orange: { name: 'Solar-Charged Citrus', shortLabel: 'SOLAR ORB', tagline: 'SUN-DRENCHED', art: 'produce_clean' },
         dragonfruit: { name: 'Exotic Pitaya Essence', shortLabel: 'PITAYA', tagline: 'RARE HARVEST', art: 'produce_clean' },
         cider: { name: 'Biodynamic Orchard Brut', shortLabel: 'ORCHARD BRUT', tagline: 'VINTAGE', art: 'gourmet_crown' },
-        mystery: { name: 'Curated Mystery Box', shortLabel: 'CURATED?', tagline: 'BESPOKE', art: 'gourmet_crown' }
+        mystery: { name: 'Curated Mystery Box', shortLabel: 'CURATED?', tagline: 'BESPOKE', art: 'gourmet_crown' },
+        candy: { name: '88% Single-Bean Cacao', shortLabel: 'CACAO BAR', tagline: 'ETHICAL', art: 'gourmet_star' }
       }
     }
   };
+
+  // Expressive Cartoon Shopper Archetypes (react live & inject hilarious mid-order twists!)
+  const SHOPPERS = [
+    {
+      id: 'sam',
+      name: 'Speedy Sam',
+      role: 'Speedrunner',
+      accent: '#38bdf8',
+      hair: '#1e293b',
+      skin: '#fed7aa',
+      accessory: 'headband',
+      twist: 'speed_tip',
+      lines: {
+        greet: "I'm double-parked! Go go go!",
+        hype: 'WHOA! Lightning hands!!',
+        impatient: 'My ice cream is melting!!',
+        shocked: 'NOOO! My groceries!!',
+        win: 'New PB!! Here is a fat tip!'
+      }
+    },
+    {
+      id: 'carol',
+      name: 'Coupon Carol',
+      role: 'Extreme Couponer',
+      accent: '#facc15',
+      hair: '#a855f7',
+      skin: '#fde68a',
+      accessory: 'visor',
+      twist: 'coupon_drop',
+      lines: {
+        greet: 'Did that ring up on sale?!',
+        hype: 'Ooh, double coupon energy!',
+        impatient: 'Let me check my binder...',
+        shocked: 'I had a 50¢ coupon for that!',
+        win: 'What a bargain! 5 stars!'
+      }
+    },
+    {
+      id: 'dave',
+      name: 'Chaotic Dave',
+      role: 'Impulse Buyer',
+      accent: '#f97316',
+      hair: '#78350f',
+      skin: '#fdba74',
+      accessory: 'cap',
+      twist: 'impulse_candy',
+      lines: {
+        greet: 'Just grabbing a few things...',
+        hype: 'YEAH! Scan it like you mean it!',
+        impatient: 'Ooh, look, shiny candy bars...',
+        shocked: 'My wife is gonna kill me!!',
+        win: 'Somehow spent $80 again!'
+      }
+    },
+    {
+      id: 'penny',
+      name: 'Picky Penny',
+      role: 'Bagging Critic',
+      accent: '#f472b6',
+      hair: '#be185d',
+      skin: '#fecdd3',
+      accessory: 'beret',
+      twist: 'pro_bagger',
+      lines: {
+        greet: 'Heavy on bottom, eggs on top!',
+        hype: 'Exquisite wrist rotation!',
+        impatient: 'Mind the organic produce!',
+        shocked: 'MY TINY DINOSAURS!! 😱',
+        win: 'Magnifique bagging! Bravo!'
+      }
+    },
+    {
+      id: 'fred',
+      name: 'Forgetful Fred',
+      role: 'Last-Second Runner',
+      accent: '#22e58b',
+      hair: '#475569',
+      skin: '#fed7aa',
+      accessory: 'glasses',
+      twist: 'forgot_milk',
+      lines: {
+        greet: 'Wait... did I forget milk?',
+        hype: 'You are a scanning wizard!',
+        impatient: 'Uh oh, forgot something!',
+        shocked: 'Clean-up on my dignity!',
+        win: 'Remembered everything! Mostly!'
+      }
+    }
+  ];
+
+  // Funny end-of-run receipt superlative stamp generator
+  function pickReceiptStamp(stats) {
+    if (stats.brokenCount >= 2 || stats.squishCount >= 2) return '🥚 EGG DESTROYER';
+    if (stats.driveBys >= 2) return '⚡ DRIVE-BY LEGEND';
+    if (stats.zapKills >= 4) return '🔫 TRIGGER HAPPY';
+    if (stats.proBags >= 2) return '🏆 PRO BAGGER';
+    if (stats.laserLocks >= 5) return '🎯 LASER SNIPER';
+    if (stats.maxStreak >= 8) return '🔥 COMBO MACHINE';
+    if (stats.mode === 'selfcheckout') return '🛒 KIOSK SURVIVOR';
+    return '⭐ SPEED CASHIER';
+  }
 
   let activeFoodSetId = 'parody';
 
@@ -516,6 +633,7 @@
       foodSetId: foodSet.id,
       crinkled: Boolean(tpl.crinkled),
       fragile: Boolean(tpl.fragile),
+      isHeavy: ['milk', 'marinara', 'cider', 'soup', 'cereal'].includes(tpl.id),
       needsAttendant: Boolean(tpl.needsAttendant),
       attendantApproved: !tpl.needsAttendant,
       weightLbs: tpl.weight ? parseFloat(tpl.weight) : Number((0.45 + rng() * 1.9).toFixed(2)),
@@ -649,12 +767,14 @@
   global.ScanItems = {
     CATALOG,
     FOOD_SETS,
+    SHOPPERS,
     EXPRESS_STAGES,
     SELF_CHECKOUT_STAGES,
     getActiveFoodSet,
     setActiveFoodSet,
     listFoodSets,
     registerFoodSet,
+    pickReceiptStamp,
     createRng,
     getTodayKey,
     makeItemInstance,

@@ -87,8 +87,11 @@
       item.quat = quatNormalize(quatFromAxisAngle([1, 0, 0], 0.35));
       return;
     }
-    // Guarantee initial barcode faces AWAY (82° to 165°) so player must actively rotate it
-    for (let tries = 0; tries < 28; tries++) {
+    // ~20% chance for a "Drive-By Ready" barcode facing mostly up (15°-38°) so sharp-eyed players can whip it straight across the laser!
+    const luckyDriveBy = !item.crinkled && rng() < 0.2;
+    const minAng = luckyDriveBy ? 14 : 82;
+    const maxAng = luckyDriveBy ? 38 : 165;
+    for (let tries = 0; tries < 42; tries++) {
       const rx = (rng() - 0.5) * Math.PI * 2;
       const ry = (rng() - 0.5) * Math.PI * 2;
       const rz = (rng() - 0.5) * 0.9;
@@ -97,7 +100,7 @@
       q = quatMul(quatFromAxisAngle([0, 0, 1], rz), q);
       item.quat = quatNormalize(q);
       const { angleDeg } = getBarcodeAlignment(item);
-      if (angleDeg >= 82 && angleDeg <= 165) return;
+      if (angleDeg >= minAng && angleDeg <= maxAng) return;
     }
     // Fallback flip
     item.quat = quatNormalize(quatFromAxisAngle([0, 1, 0], Math.PI * 0.85));

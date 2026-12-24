@@ -883,7 +883,97 @@ html, body {
   margin-bottom: 14px;
 }
 
+.icon-btn.muted-off {
+  opacity: 0.48;
+  filter: grayscale(0.7);
+}
+
+/* ======================== SCAN GUN & BAG SWAP BUTTONS ======================== */
+.scan-gun-btn {
+  position: absolute;
+  top: 18px;
+  right: calc(25% + 14px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  border: 1.5px solid #324660;
+  background: rgba(13, 21, 33, 0.9);
+  color: var(--text-muted);
+  cursor: pointer;
+  z-index: 18;
+  backdrop-filter: blur(6px);
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scan-gun-btn.selfcheckout-offset {
+  top: 62px;
+}
+
+.scan-gun-btn .gun-icon {
+  font-size: 19px;
+}
+
+.scan-gun-btn .gun-meta {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.1;
+}
+
+.scan-gun-btn strong {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.scan-gun-btn small {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--accent-cyan);
+}
+
+.scan-gun-btn.ready {
+  border-color: var(--accent-cyan);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(34, 229, 139, 0.26));
+  color: #fff;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+  animation: gunReadyPulse 0.55s infinite alternate;
+}
+
+.scan-gun-btn.active {
+  border-color: #ff4757;
+  background: linear-gradient(135deg, rgba(255, 71, 87, 0.35), rgba(250, 204, 21, 0.25));
+  color: #fff;
+  box-shadow: 0 0 22px rgba(255, 71, 87, 0.65);
+}
+
+@keyframes gunReadyPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+.swap-bag-btn {
+  position: absolute;
+  bottom: 48px;
+  right: 18px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 2px solid #fde047;
+  background: linear-gradient(135deg, #f59e0b, #eab308);
+  color: #1c1102;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  z-index: 24;
+  box-shadow: 0 10px 26px rgba(245, 158, 11, 0.5);
+  animation: bouncePill 0.45s infinite alternate;
+}
+
 .receipt-box {
+  position: relative;
   background: #f8fafc;
   color: #111827;
   font-family: var(--font-mono);
@@ -900,6 +990,21 @@ html, body {
   font-weight: 800;
   margin-bottom: 10px;
   color: #475569;
+}
+
+.receipt-stamp {
+  display: inline-block;
+  margin: 0 auto 10px;
+  padding: 4px 12px;
+  border: 2.5px solid #dc2626;
+  border-radius: 8px;
+  color: #dc2626;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  transform: rotate(-3deg);
+  background: rgba(220, 38, 38, 0.07);
 }
 
 .receipt-row {
@@ -1281,6 +1386,9 @@ html, body {
   .kiosk-prompt { font-size: 10px; }
   .kiosk-chip { font-size: 10px; padding: 2px 6px; }
   .kiosk-action-pill { bottom: 16px; right: 50%; transform: translateX(50%); }
+  .scan-gun-btn { top: 26%; right: 16px; padding: 5px 9px; }
+  .scan-gun-btn.selfcheckout-offset { top: 34%; }
+  .swap-bag-btn { bottom: 14px; right: 50%; transform: translateX(50%); }
   @keyframes bouncePill {
     from { transform: translateX(50%) translateY(0); }
     to { transform: translateX(50%) translateY(-4px); }

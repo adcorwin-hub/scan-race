@@ -30,6 +30,14 @@
   const payTotalAmount = document.getElementById('pay-total-amount');
   const btnTapPay = document.getElementById('btn-tap-pay');
 
+  // Scan Gun, Bag Swap, Music & Receipt Stamp DOM References
+  const btnScanGun = document.getElementById('btn-scan-gun');
+  const gunBtnTitle = document.getElementById('gun-btn-title');
+  const gunBtnSub = document.getElementById('gun-btn-sub');
+  const btnSwapBag = document.getElementById('btn-swap-bag');
+  const btnMusic = document.getElementById('btn-music');
+  const resStamp = document.getElementById('res-stamp');
+
   const hudModeBadge = document.getElementById('hud-mode-badge');
   const hudStageName = document.getElementById('hud-stage-name');
   const hudTimer = document.getElementById('hud-timer');
@@ -166,6 +174,38 @@
     shake: 0,
     bagBounce: 0,
     scanFlash: 0,
+    hitstopTimer: 0,
+    beltPressure: 0,
+    driveBys: 0,
+    shockwaves: [],
+    zapBeams: [],
+    gun: {
+      charge: 0,
+      maxCharge: 5,
+      ready: false,
+      active: false,
+      timer: 0,
+      zaps: 0
+    },
+    bag: {
+      items: [],
+      capacity: 4,
+      hasFragile: false,
+      hasHeavy: false,
+      full: false,
+      packedCount: 0,
+      proBags: 0,
+      squishCount: 0
+    },
+    shopper: {
+      data: null,
+      mood: 'idle',
+      moodTimer: 0,
+      speech: '',
+      speechTimer: 0,
+      twistDone: false,
+      bobPhase: 0
+    },
     couponCooldown: 9,
     sc: {
       subtotal: 0,
@@ -217,6 +257,210 @@
 
   function addPopup(text, x, y, color = '#22e58b', size = 18) {
     state.popups.push({ text, x, y, vy: -42, life: 1.25, maxLife: 1.25, color, size });
+  }
+
+  function spawnShockwave(x, y, color = '#22e58b', maxR = 115) {
+    state.shockwaves.push({ x, y, r: 16, maxR, color, life: 0.34, maxLife: 0.34 });
+  }
+
+  function assignShopper(indexOverride = null) {
+    const list = Items.SHOPPERS;
+    const idx = indexOverride !== null ? indexOverride % list.length : Math.floor(Math.random() * list.length);
+    const s = list[idx];
+    state.shopper = {
+      data: s,
+      mood: 'idle',
+      moodTimer: 0,
+      speech: s.lines.greet,
+      speechTimer: 3.4,
+      twistDone: false,
+      bobPhase: 0
+    };
+  }
+
+  function setShopperReaction(mood, customLine = null, duration = 2.6) {
+    const sh = state.shopper;
+    if (!sh.data) return;
+    sh.mood = mood;
+    sh.moodTimer = duration;
+    sh.speech = customLine || sh.data.lines[mood] || sh.data.lines.greet;
+    sh.speechTimer = duration + 0.4;
+  }
+
+  function updateScanGunUI() {
+    if (state.screen !== 'playing') {
+      btnScanGun.classList.add('hidden');
+      return;
+    }
+    btnScanGun.classList.remove('hidden');
+    btnScanGun.classList.toggle('selfcheckout-offset', state.mode === 'selfcheckout');
+    btnScanGun.classList.toggle('ready', state.gun.ready && !state.gun.active);
+    btnScanGun.classList.toggle('active', state.gun.active);
+    if (state.gun.active) {
+      gunBtnTitle.textContent = 'ZAP ACTIVE!';
+      gunBtnSub.textContent = `${state.gun.timer.toFixed(1)}s · TAP ITEMS!`;
+    } else if (state.gun.ready) {
+      gunBtnTitle.textContent = 'ZAP GUN [G]';
+      gunBtnSub.textContent = 'TAP TO ACTIVATE!';
+    } else {
+      gunBtnTitle.textContent = 'SCAN GUN';
+      gunBtnSub.textContent = `${state.gun.charge}/${state.gun.maxCharge} CHARGE`;
+    }
+  }
+
+  function activateScanGun() {
+    if (!state.gun.ready || state.gun.active || state.screen !== 'playing') return;
+    state.gun.ready = false;
+    state.gun.active = true;
+    state.gun.timer = 6.5;
+    state.gun.charge = 0;
+    Audio.playTurboStart();
+    state.shake = 6;
+    spawnShockwave(zones.scanCenter.x, zones.scanCenter.y, '#38bdf8', 160);
+    addPopup('🔫 ZAP GUN ACTIVE! TAP ITEMS!', zones.scanCenter.x, zones.scanCenter.y - 100, '#38bdf8', 20);
+    setShopperReaction('hype', 'WHOA! A LASER ZAPPER?!', 2.8);
+    if (state.mode === 'selfcheckout') {
+      setKioskPrompt('🔫 HANDHELD SCANNER ACTIVE — TAP ITEMS IN CART!', false);
+    }
+    updateScanGunUI();
+  }
+
+  function zapItemWithGun(item, sourceList = 'belt') {
+    if (!item || item.category === 'divider') return;
+    const gunX = zones.scan.x + zones.scan.w - 70;
+    const gunY = zones.scan.y + 32;
+    state.zapBeams.push({ x1: gunX, y1: gunY, x2: item.x, y2: item.y, life: 0.22, maxLife: 0.22 });
+
+    Audio.playZapGun();
+    state.hitstopTimer = 0.032;
+    state.scanFlash = 1;
+    state.gun.zaps++;
+    spawnShockwave(item.x, item.y, '#ff4757', 82);
+    spawnParticles(item.x, item.y, '#38bdf8', 16, 220);
+
+    if (sourceList === 'belt') {
+      const idx = state.beltItems.indexOf(item);
+      if (idx >= 0) state.beltItems.splice(idx, 1);
+      refillBelt();
+    } else if (state.activeItem === item) {
+      state.activeItem = null;
+      hidePluPanel();
+    }
+
+    item.crinkled = false;
+    item.scanned = true;
+    item.attendantApproved = true;
+    item.scannedAt = performance.now();
+    item.grabbedAt = performance.now();
+
+    if (state.mode === 'selfcheckout') {
+      state.sc.subtotal += Math.max(0, item.price || 0);
+      updateKioskReadouts();
+    }
+
+    // Award streak & score directly, then launch softly into bag!
+    state.streak++;
+    state.maxStreak = Math.max(state.maxStreak, state.streak);
+    state.multiplier = getMultiplierForStreak(state.streak);
+    state.comboMax = getComboWindowForStreak(state.streak);
+    state.comboTimer = state.comboMax;
+    const pts = Math.round(item.basePoints * 1.25 * state.multiplier * (state.turboActive ? 2 : 1));
+    state.score += pts;
+    addPopup(`🔫 ZAP! +${pts}`, item.x, item.y - 36, '#38bdf8', 18);
+
+    launchItemToBag(item, 240, true);
+  }
+
+  function swapFullBag(autoSwap = false) {
+    if (state.bag.items.length === 0) return;
+    state.bag.items = [];
+    state.bag.hasFragile = false;
+    state.bag.hasHeavy = false;
+    state.bag.full = false;
+    state.bag.packedCount++;
+    state.baggedIcons = [];
+    btnSwapBag.classList.add('hidden');
+    state.bagBounce = 1;
+    Audio.playBagSwap();
+    const bonus = 150;
+    state.score += bonus;
+    spawnShockwave(zones.bagCenter.x, zones.bagCenter.y, '#facc15', 110);
+    spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#facc15', 16, 200);
+    addPopup(
+      autoSwap ? `🛍️ AUTO-PACKED! +${bonus}` : `🛍️ BAG PACKED! +${bonus}`,
+      zones.bagCenter.x,
+      zones.bagCenter.y - 68,
+      '#fde047',
+      17
+    );
+  }
+
+  function triggerShopperTwist() {
+    const sh = state.shopper;
+    if (!sh.data || sh.twistDone) return;
+    sh.twistDone = true;
+    const twist = sh.data.twist;
+
+    if (twist === 'impulse_candy') {
+      const candy = Items.makeItemInstance('candy');
+      if (state.mode === 'selfcheckout') {
+        candy.cartNormX = 0.5;
+        candy.cartNormY = 0.32;
+        const pos = getCartItemPos(candy);
+        candy.x = pos.x;
+        candy.y = pos.y - 45;
+        state.beltItems.push(candy);
+        state.totalGoalItems++;
+      } else {
+        const pos = getBeltSlotPos(Math.min(3, state.beltItems.length));
+        candy.x = pos.x;
+        candy.y = pos.y - 40;
+        state.beltItems.push(candy);
+        if (state.mode !== 'rush') state.totalGoalItems++;
+      }
+      Audio.playShopperPop();
+      setShopperReaction('hype', 'Ooh, candy! Scan that too!', 3.0);
+      addPopup('🍫 IMPULSE BUY! +160', zones.scanCenter.x, zones.scanCenter.y - 90, '#f97316', 17);
+    } else if (twist === 'coupon_drop') {
+      const coupon = Items.makeItemInstance('coupon');
+      if (state.mode === 'selfcheckout') {
+        coupon.cartNormX = 0.72;
+        coupon.cartNormY = 0.28;
+        const pos = getCartItemPos(coupon);
+        coupon.x = pos.x;
+        coupon.y = pos.y - 35;
+        state.beltItems.push(coupon);
+      } else {
+        const pos = getBeltSlotPos(Math.min(3, state.beltItems.length));
+        coupon.x = pos.x;
+        coupon.y = pos.y - 35;
+        state.beltItems.push(coupon);
+      }
+      Audio.playShopperPop();
+      setShopperReaction('hype', 'WAIT! Scan my coupon!! 🎟️', 3.2);
+      addPopup('🎟️ COUPON DROP!', zones.scanCenter.x, zones.scanCenter.y - 90, '#facc15', 18);
+    } else if (twist === 'forgot_milk') {
+      const milk = Items.makeItemInstance('milk');
+      state.timeLeft += 3.5;
+      if (state.mode === 'selfcheckout') {
+        milk.cartNormX = 0.35;
+        milk.cartNormY = 0.3;
+        const pos = getCartItemPos(milk);
+        milk.x = pos.x;
+        milk.y = pos.y - 40;
+        state.beltItems.push(milk);
+        state.totalGoalItems++;
+      } else {
+        const pos = getBeltSlotPos(Math.min(3, state.beltItems.length));
+        milk.x = pos.x;
+        milk.y = pos.y - 40;
+        state.beltItems.push(milk);
+        if (state.mode !== 'rush') state.totalGoalItems++;
+      }
+      Audio.playShopperPop();
+      setShopperReaction('impatient', 'WAIT! Grabbed milk! (+3.5s)', 3.2);
+      addPopup('🥛 FORGOT MILK! +3.5s', zones.scanCenter.x, zones.scanCenter.y - 90, '#38bdf8', 18);
+    }
   }
 
   function spawnParticles(x, y, color, count = 14, speed = 220) {
@@ -328,6 +572,14 @@
     state.shake = 0;
     state.bagBounce = 0;
     state.scanFlash = 0;
+    state.hitstopTimer = 0;
+    state.beltPressure = 0;
+    state.driveBys = 0;
+    state.shockwaves = [];
+    state.zapBeams = [];
+    state.gun = { charge: 0, maxCharge: 5, ready: false, active: false, timer: 0, zaps: 0 };
+    state.bag = { items: [], capacity: 4, hasFragile: false, hasHeavy: false, full: false, packedCount: 0, proBags: 0, squishCount: 0 };
+    assignShopper();
     state.sc = {
       subtotal: 0,
       bagWeight: 0,
@@ -356,6 +608,8 @@
     kioskScaleAlert.classList.add('hidden');
     kioskAttendantAlert.classList.add('hidden');
     kioskPayPanel.classList.add('hidden');
+    btnSwapBag.classList.add('hidden');
+    btnScanGun.classList.add('hidden');
   }
 
   function setKioskPrompt(text, isAlert = false) {
@@ -387,6 +641,9 @@
     }
     computeLayout();
     refillBelt();
+    updateScanGunUI();
+    Audio.setMusicIntensity(0);
+    Audio.startMusic();
     updateHud();
   }
 
@@ -657,8 +914,9 @@
     spawnParticles(zones.dividerTray.x + 60, zones.dividerTray.y + 20, '#facc15', 18, 220);
     addPopup(`RECEIPT RIP! +${bonus} · +${timeAdd}s`, zones.scanCenter.x, zones.scanCenter.y - 70, '#facc15', 20);
 
-    // Spawn next Rush Hour wave!
+    // Spawn next Rush Hour wave & rotate to a fresh expressive shopper!
     state.wave++;
+    assignShopper(state.wave - 1);
     hudStageName.textContent = `Wave ${state.wave}`;
     const nextWave = Items.buildRushWave(state.wave);
     state.queue.push(...nextWave);
@@ -681,20 +939,50 @@
     const pts = Math.round((item.basePoints * lockMult + extraPoints) * state.multiplier * turboFactor);
     state.score += pts;
 
+    // Hitstop micro-freeze + radial laser shockwave for athletic tactile feel!
+    if (isLaserLock || labelOverride === '⚡ DRIVE-BY!') {
+      state.hitstopTimer = 0.038;
+      spawnShockwave(item.x, item.y, labelOverride === '⚡ DRIVE-BY!' ? '#38bdf8' : '#22e58b', 120);
+    } else {
+      spawnShockwave(item.x, item.y, '#22e58b', 84);
+    }
+
     if (item.category === 'coupon') {
       state.timeLeft += 2.5;
       addPopup(`COUPON! +${pts} · +2.5s`, item.x, item.y - 128, '#fde047', 20);
     } else {
       const tag = labelOverride ? `${labelOverride} +${pts}` : (isLaserLock ? `SNAP! +${pts}` : `BEEP! +${pts}`);
-      const popColor = labelOverride === 'FAST PLU!' ? '#fde047' : (isLaserLock ? '#38bdf8' : '#34f5a0');
+      const popColor = labelOverride === 'FAST PLU!' || labelOverride === '⚡ DRIVE-BY!' ? '#fde047' : (isLaserLock ? '#38bdf8' : '#34f5a0');
       addPopup(tag, item.x, item.y - 128, popColor, isLaserLock ? 20 : 18);
     }
 
     spawnParticles(item.x, item.y, '#22e58b', 14, 190);
 
+    // Charge Handheld Scan Gun power-up!
+    if (!state.gun.active && !state.gun.ready) {
+      state.gun.charge = Math.min(state.gun.maxCharge, state.gun.charge + 1);
+      if (state.gun.charge >= state.gun.maxCharge) {
+        state.gun.ready = true;
+        Audio.playGunReady();
+        addPopup('🔫 SCAN GUN READY! [G]', zones.scanCenter.x, zones.scanCenter.y - 148, '#38bdf8', 18);
+      }
+      updateScanGunUI();
+    }
+
+    // Expressive shopper hype on hot streaks!
+    if (state.streak === 3 || state.streak === 6 || state.streak === 10) {
+      setShopperReaction('hype', null, 2.5);
+    }
+
+    // Trigger shopper's hilarious mid-order twist once around halfway through!
+    const remCount = state.queue.length + state.beltItems.length;
+    if (!state.shopper.twistDone && state.itemsProcessed >= 2 && remCount >= 2 && remCount <= 5) {
+      triggerShopperTwist();
+    }
+
     // Charge Turbo Meter (if not already active)
     if (!state.turboActive) {
-      state.turboMeter = Math.min(100, state.turboMeter + (isLaserLock ? 20 : 14));
+      state.turboMeter = Math.min(100, state.turboMeter + (labelOverride === '⚡ DRIVE-BY!' ? 28 : (isLaserLock ? 20 : 14)));
       if (state.turboMeter >= 100) {
         triggerTurboLane();
       }
@@ -770,6 +1058,7 @@
       state.cleanupTimer = 1.6;
       state.shake = 16;
       breakCombo();
+      setShopperReaction('shocked', null, 3.0);
       cleanupBanner.classList.remove('hidden');
       spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#ff4757', 24, 300);
       spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#fef3c7', 16, 260);
@@ -811,6 +1100,50 @@
     if (item.category !== 'coupon') {
       state.itemsProcessed++;
     }
+
+    // Filling Bag Capacity + Heavy-on-Fragile Comedy vs Pro Bagger Bonus!
+    if (item.category !== 'coupon') {
+      if (state.bag.full) {
+        // Player tossed another item onto a full bag -> auto-swap first so flow never stalls!
+        swapFullBag(true);
+      }
+      if (item.isHeavy && state.bag.hasFragile && !state.turboActive && !state.gun.active) {
+        Audio.playSquish();
+        state.bag.squishCount++;
+        state.score = Math.max(0, state.score - 75);
+        state.shake = 9;
+        setShopperReaction('shocked', 'CRUNCH!! Heavy on fragile!! 😱', 2.8);
+        spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#facc15', 16, 200);
+        addPopup('💥 SQUISHED! -75', zones.bagCenter.x, zones.bagCenter.y - 76, '#ff4757', 18);
+      } else if (item.fragile && state.bag.hasHeavy) {
+        const isPenny = state.shopper.data && state.shopper.data.twist === 'pro_bagger';
+        const proPts = isPenny ? 250 : 125;
+        state.bag.proBags++;
+        state.score += proPts;
+        setShopperReaction('hype', isPenny ? 'Magnifique! Fragile on top!' : 'Pro bagging skills!', 2.3);
+        addPopup(`🏆 PRO BAGGER! +${proPts}`, zones.bagCenter.x, zones.bagCenter.y - 76, '#fde047', 17);
+      }
+
+      state.bag.items.push(item);
+      if (item.fragile) state.bag.hasFragile = true;
+      if (item.isHeavy) state.bag.hasHeavy = true;
+
+      const remainingAfter =
+        (state.mode === 'selfcheckout' ? 0 : state.queue.length) +
+        state.beltItems.length +
+        (state.activeItem ? 1 : 0) +
+        state.flyingItems.length;
+
+      if (state.bag.items.length >= state.bag.capacity) {
+        if (state.turboActive || state.gun.active || remainingAfter === 0) {
+          swapFullBag(true);
+        } else {
+          state.bag.full = true;
+          btnSwapBag.classList.remove('hidden');
+        }
+      }
+    }
+
     if (state.mode === 'selfcheckout') {
       state.sc.bagWeight += item.weightLbs || 1.0;
       updateKioskReadouts();
@@ -819,6 +1152,7 @@
       if (
         remaining > 1 &&
         !state.turboActive &&
+        !state.gun.active &&
         state.sc.scaleGlitchesLeft > 0 &&
         state.sc.itemsSinceGlitch >= 3 &&
         Math.random() < 0.55
@@ -827,7 +1161,12 @@
         state.sc.itemsSinceGlitch = 0;
         triggerScaleGlitch('UNEXPECTED ITEM IN BAGGING AREA!');
       } else if (remaining > 0) {
-        setKioskPrompt('WEIGHT VERIFIED ✓ — GRAB NEXT ITEM FROM CART', false);
+        const sassy = [
+          'WEIGHT VERIFIED ✓ — GRAB NEXT ITEM!',
+          'NICE SPIN, SHOW-OFF! KEEP GOING!',
+          'SUSPICIOUS AMOUNT OF GROCERIES...'
+        ];
+        setKioskPrompt(sassy[state.itemsProcessed % sassy.length], false);
       }
     }
     checkStageCompletion();
@@ -849,10 +1188,16 @@
 
   function finishRun(cleared) {
     state.screen = 'result';
+    Audio.stopMusic();
     hidePluPanel();
     hideAllKioskOverlays();
     turboBanner.classList.add('hidden');
     cleanupBanner.classList.add('hidden');
+
+    // Speedy Sam bonus tip if cleared fast!
+    if (cleared && state.shopper.data && state.shopper.data.twist === 'speed_tip' && state.timeLeft > 12) {
+      state.score += 250;
+    }
 
     const timeBonus = cleared ? Math.round(state.timeLeft * 40) : 0;
     state.score += timeBonus;
@@ -960,6 +1305,18 @@
     document.getElementById('res-broken').textContent = state.brokenCount;
     document.getElementById('res-time-bonus').textContent = `+${timeBonus}`;
     document.getElementById('res-score').textContent = state.score.toLocaleString();
+    if (resStamp) {
+      resStamp.textContent = Items.pickReceiptStamp({
+        brokenCount: state.brokenCount,
+        squishCount: state.bag.squishCount,
+        driveBys: state.driveBys,
+        zapKills: state.gun.zaps,
+        proBags: state.bag.proBags,
+        laserLocks: state.laserLocks,
+        maxStreak: state.maxStreak,
+        mode: state.mode
+      });
+    }
 
     resultOverlay.classList.remove('hidden');
     renderMenuCards();
@@ -1003,6 +1360,37 @@
     p.samples = [{ x: pos.x, y: pos.y, t: performance.now() }];
     p.mode = null;
     p.item = null;
+
+    // 0. If Bag is FULL and user clicks directly on the Bagging Zone -> instant swap!
+    if (state.bag.full && inRect(pos.x, pos.y, zones.bag)) {
+      swapFullBag(false);
+      p.down = false;
+      return;
+    }
+
+    // 0b. HANDHELD SCAN GUN ACTIVE: 1-tap ANY item in cart, belt, or scanner to ZAP IT!
+    if (state.gun.active) {
+      if (state.activeItem && Math.hypot(pos.x - state.activeItem.x, pos.y - state.activeItem.y) < 88) {
+        zapItemWithGun(state.activeItem, 'active');
+        p.down = false;
+        return;
+      }
+      const hitR = state.mode === 'selfcheckout' ? Math.max(52, getCartItemScale() * 1.15) : 64;
+      for (let i = state.beltItems.length - 1; i >= 0; i--) {
+        const it = state.beltItems[i];
+        if (Math.hypot(pos.x - it.x, pos.y - it.y) < hitR) {
+          if (it.category === 'divider') {
+            state.beltItems.splice(i, 1);
+            clearDividerBar(it);
+            refillBelt();
+          } else {
+            zapItemWithGun(it, 'belt');
+          }
+          p.down = false;
+          return;
+        }
+      }
+    }
 
     // 1. Check belt / shopping cart items (in self-checkout, top-of-pile first!)
     if (state.mode === 'selfcheckout') {
@@ -1071,6 +1459,37 @@
     if (p.mode === 'grab-belt' || p.mode === 'drag-divider') {
       p.item.x = pos.x;
       p.item.y = pos.y;
+
+      // ⚡ DRIVE-BY SCAN TRICK SHOT: whipping an aligned item straight across the laser scans it mid-drag!
+      if (
+        p.mode === 'grab-belt' &&
+        !state.activeItem &&
+        state.jamTimer <= 0 &&
+        p.item.category !== 'produce' &&
+        p.item.category !== 'divider' &&
+        !p.item.crinkled &&
+        inRect(pos.x, pos.y, zones.scan) &&
+        Math.hypot(pos.x - zones.scanCenter.x, pos.y - zones.scanCenter.y) < 115
+      ) {
+        const align = R3D.getBarcodeAlignment(p.item);
+        const speedNow = computeReleaseSpeed();
+        if (align.angleDeg <= (state.turboActive ? 54 : 44) && speedNow > 140) {
+          const idx = state.beltItems.indexOf(p.item);
+          if (idx >= 0) state.beltItems.splice(idx, 1);
+          refillBelt();
+          p.item.scanned = true;
+          p.item.grabbedAt = performance.now();
+          p.item.scannedAt = performance.now();
+          state.activeItem = p.item;
+          state.driveBys++;
+          state.scanFlash = 1;
+          Audio.playDriveBy();
+          registerSuccessfulScan(p.item, '⚡ DRIVE-BY!', 200);
+          setShopperReaction('hype', 'INSANE DRIVE-BY SCAN!! ⚡', 2.8);
+          // Seamlessly transition into drag-scanned so the same swipe carries it right into the bag!
+          p.mode = 'drag-scanned';
+        }
+      }
     } else if (p.mode === 'rotate' && p.item) {
       // Cleanup slowdown reduces spin speed slightly when spilled
       const slow = state.cleanupTimer > 0 ? 0.55 : 1.0;
@@ -1185,6 +1604,16 @@
     state.keysDown[e.code] = true;
     if (state.screen !== 'playing') return;
 
+    // Scan Gun & Bag Swap quick hotkeys
+    if (e.code === 'KeyG' && state.gun.ready && !state.gun.active) {
+      activateScanGun();
+      return;
+    }
+    if (e.code === 'KeyB' && state.bag.full) {
+      swapFullBag(false);
+      return;
+    }
+
     // Self Check-Out keyboard shortcuts for kiosk prompts (Space / Enter)
     if (e.code === 'Space' || e.code === 'Enter') {
       if (state.sc.awaitingPay) {
@@ -1257,9 +1686,73 @@
   function update(dt) {
     if (state.screen !== 'playing') return;
 
+    // Hitstop micro-freeze on crisp SNAP / DRIVE-BY / ZAP hits (feels super punchy!)
+    if (state.hitstopTimer > 0) {
+      state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+      // Still animate shockwaves/beams smoothly during hitstop
+      for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+        const sw = state.shockwaves[i];
+        sw.life -= dt;
+        sw.r = sw.maxR * (1 - Math.max(0, sw.life / sw.maxLife));
+        if (sw.life <= 0) state.shockwaves.splice(i, 1);
+      }
+      return;
+    }
+
     state.elapsed += dt;
     state.timeLeft = Math.max(0, state.timeLeft - dt);
-    state.beltOffset = (state.beltOffset + dt * (state.turboActive ? 88 : 42)) % 36;
+    state.beltOffset = (state.beltOffset + dt * (state.turboActive ? 94 : 46)) % 36;
+
+    // Adaptive funky music intensity driven live by combo & Turbo state!
+    const musicLvl = state.turboActive || state.gun.active ? 3 : (state.multiplier >= 4 ? 2 : (state.multiplier >= 2 ? 1 : 0));
+    Audio.setMusicIntensity(musicLvl);
+
+    // Handheld Scan Gun countdown
+    if (state.gun.active) {
+      state.gun.timer -= dt;
+      if (state.gun.timer <= 0) {
+        state.gun.active = false;
+        state.gun.timer = 0;
+        addPopup('SCAN GUN COOLED DOWN', zones.scanCenter.x, zones.scanCenter.y - 90, '#94a3b8', 14);
+      }
+      updateScanGunUI();
+    }
+
+    // Live Conveyor Pile-Up Pressure (in conveyor belt modes!)
+    if (state.mode !== 'selfcheckout') {
+      const backedUp = state.beltItems.length >= 4 && state.queue.length > 0;
+      state.beltPressure = backedUp
+        ? Math.min(1, state.beltPressure + dt * 0.65)
+        : Math.max(0, state.beltPressure - dt * 1.4);
+    } else {
+      state.beltPressure = 0;
+    }
+
+    // Expressive Shopper animation & impatience check
+    const sh = state.shopper;
+    if (sh.data) {
+      sh.bobPhase += dt * (state.turboActive ? 11 : (state.multiplier >= 2 ? 7 : 4.2));
+      if (sh.moodTimer > 0) {
+        sh.moodTimer -= dt;
+        if (sh.moodTimer <= 0) sh.mood = 'idle';
+      }
+      if (sh.speechTimer > 0) sh.speechTimer -= dt;
+      if (sh.mood === 'idle' && (state.timeLeft < 11 || state.beltPressure > 0.72)) {
+        setShopperReaction('impatient', null, 2.2);
+      }
+    }
+
+    // Decay shockwaves & zap laser beams
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.life -= dt;
+      sw.r = sw.maxR * (1 - Math.max(0, sw.life / sw.maxLife));
+      if (sw.life <= 0) state.shockwaves.splice(i, 1);
+    }
+    for (let i = state.zapBeams.length - 1; i >= 0; i--) {
+      state.zapBeams[i].life -= dt;
+      if (state.zapBeams[i].life <= 0) state.zapBeams.splice(i, 1);
+    }
 
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 42);
     if (state.bagBounce > 0) state.bagBounce = Math.max(0, state.bagBounce - dt * 5);
@@ -1334,8 +1827,15 @@
         it.y += (target.y - it.y) * Math.min(1, dt * 12);
       } else {
         const target = getBeltSlotPos(i);
-        it.x += (target.x - it.x) * Math.min(1, dt * 10);
-        it.y += (target.y - it.y) * Math.min(1, dt * 10);
+        // Live conveyor pile-up compression & rattle when belt backs up!
+        const press = state.beltPressure;
+        const jitterX = press > 0.25 ? Math.sin(state.elapsed * 28 + i * 2.1) * press * 3.5 : 0;
+        const jitterY = press > 0.25 ? Math.cos(state.elapsed * 24 + i * 1.7) * press * 2.5 : 0;
+        const pushForward = press * (isPortrait ? 8 : 10);
+        const tx = target.x + (isPortrait ? pushForward : 0) + jitterX;
+        const ty = target.y + (isPortrait ? 0 : pushForward) + jitterY;
+        it.x += (tx - it.x) * Math.min(1, dt * 10);
+        it.y += (ty - it.y) * Math.min(1, dt * 10);
       }
 
       if (it.couponLife !== null) {
@@ -1371,17 +1871,17 @@
         const align = R3D.getBarcodeAlignment(active);
         const lockCone = state.turboActive ? 42 : 27;
 
-        // Angular inertia + magnetic damping near alignment sweet-spot
+        // Angular inertia + magnetic spin-and-catch damping near alignment sweet-spot
         if (!(state.pointer.down && state.pointer.mode === 'rotate')) {
           if (Math.abs(active.angVelX) > 0.02 || Math.abs(active.angVelY) > 0.02) {
             R3D.rotateItemByDrag(active, active.angVelY, active.angVelX);
-            const damp = align.angleDeg < 44 ? 0.66 : 0.87;
+            const damp = align.angleDeg < 44 ? 0.58 : 0.90;
             active.angVelX *= Math.pow(damp, dt * 60);
             active.angVelY *= Math.pow(damp, dt * 60);
           }
         }
 
-        // Laser Lock Detection!
+        // Snappier Laser Lock Detection (55ms catch so flick-spinning feels electric!)
         if (state.jamTimer <= 0 && align.angleDeg <= lockCone) {
           if (active.crinkled) {
             // Buzz error if player tries to scan crinkled barcode before smoothing
@@ -1393,7 +1893,7 @@
             active.alignHold = 0.01;
           } else {
             active.alignHold += dt;
-            if (active.alignHold >= 0.085) {
+            if (active.alignHold >= 0.055) {
               active.scanned = true;
               active.scannedAt = performance.now();
               state.scanFlash = 1;
@@ -1499,6 +1999,7 @@
     drawScannerZone();
     drawBaggingZone();
     drawDividerTray();
+    drawShopperPortrait();
 
     // Draw items on conveyor belt OR piled inside shopping cart
     if (state.mode === 'selfcheckout') {
@@ -1555,6 +2056,52 @@
     // Flying items entering bag
     for (const f of state.flyingItems) {
       R3D.drawItem3D(ctx, f.item, f.item.x, f.item.y, 52 * f.item.scale, { noShadow: true });
+    }
+
+    // Expanding radial laser shockwaves
+    for (const sw of state.shockwaves) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Handheld Scan Gun Zap Laser Beams!
+    for (const zb of state.zapBeams) {
+      ctx.save();
+      const a = Math.max(0, zb.life / zb.maxLife);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = '#ff3b4e';
+      ctx.lineWidth = 8 * a;
+      ctx.shadowColor = '#ff3b4e';
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.moveTo(zb.x1, zb.y1);
+      ctx.lineTo(zb.x2, zb.y2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5 * a;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active Scan Gun cursor crosshair glow when gun mode is active!
+    if (state.gun.active) {
+      ctx.save();
+      ctx.strokeStyle = '#ff4757';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      for (const it of state.beltItems) {
+        if (it.category === 'divider') continue;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, 28 + Math.sin(state.elapsed * 14) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Particles
@@ -1629,12 +2176,25 @@
     }
     ctx.restore();
 
-    // Belt header badge
+    // Belt header badge + live pile-up bumper bar!
     const queued = state.queue.length + state.beltItems.length;
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = state.beltPressure > 0.45 ? '#ffb830' : '#94a3b8';
     ctx.font = '800 11px JetBrains Mono, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`🛒 CART BELT (${queued})`, b.x + 14, b.y + 22);
+    ctx.fillText(
+      state.beltPressure > 0.55 ? `⚠ PILING UP! (${queued})` : `🛒 CART BELT (${queued})`,
+      b.x + 14,
+      b.y + 22
+    );
+
+    // Front metallic bumper stopper (pulses amber when items pile up against it)
+    const bumperCol = state.beltPressure > 0.45 ? '#ffb830' : '#475569';
+    ctx.fillStyle = bumperCol;
+    if (isPortrait) {
+      ctx.fillRect(b.x + b.w - 11, b.y + 10, 4, b.h - 20);
+    } else {
+      ctx.fillRect(b.x + 10, b.y + b.h - 11, b.w - 20, 4);
+    }
     ctx.restore();
   }
 
@@ -1989,19 +2549,173 @@
     ctx.font = '20px sans-serif';
     ctx.textAlign = 'center';
     const peek = state.baggedIcons.slice(-4).join(' ');
-    ctx.fillText(peek || (eco ? '♻️' : '🛒'), 0, bh * 0.16);
+    ctx.fillText(peek || (eco ? '♻️' : '🛒'), 0, bh * 0.08);
+
+    // Live Bag Capacity Dots (0/4 -> 4/4 FULL!) right on bag front
+    const cap = state.bag.capacity;
+    const fillCount = state.bag.items.length;
+    const dotSpan = bw * 0.58;
+    for (let i = 0; i < cap; i++) {
+      const dx = -dotSpan / 2 + (cap > 1 ? (i / (cap - 1)) * dotSpan : 0);
+      ctx.fillStyle = i < fillCount ? (state.bag.full ? '#fde047' : '#22e58b') : 'rgba(15,23,42,0.45)';
+      ctx.beginPath();
+      ctx.arc(dx, bh * 0.34, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
-    // Live scale weight footer in Self Check-Out mode
+    // Bag status footer (scale weight OR bag capacity indicator)
     if (state.mode === 'selfcheckout') {
-      ctx.fillStyle = isScaleAlert ? '#ffb830' : '#22e58b';
+      ctx.fillStyle = isScaleAlert ? '#ffb830' : (state.bag.full ? '#fde047' : '#22e58b');
       ctx.font = '800 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(
-        isScaleAlert ? '⚠ SCALE ERROR' : `SENSOR: ${state.sc.bagWeight.toFixed(2)} lb ✓`,
+        isScaleAlert ? '⚠ SCALE ERROR' : (state.bag.full ? '🛍️ BAG FULL! TAP TO SWAP' : `SENSOR: ${state.sc.bagWeight.toFixed(2)} lb ✓`),
         gc.x,
         g.y + g.h - 14
       );
+    } else {
+      ctx.fillStyle = state.bag.full ? '#fde047' : '#94a3b8';
+      ctx.font = '800 10.5px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        state.bag.full ? '🛍️ FULL! CLICK TO SWAP [B]' : `BAG ${fillCount}/${cap} · PACKED: ${state.bag.packedCount}`,
+        gc.x,
+        g.y + g.h - 14
+      );
+    }
+
+    ctx.restore();
+  }
+
+  // Expressive Animated Cartoon Shopper Avatar + Comic Speech Bubble (top-left of scanner deck!)
+  function drawShopperPortrait() {
+    const sh = state.shopper;
+    if (!sh.data) return;
+    const s = zones.scan;
+    const px = s.x + 12;
+    const py = s.y + 10;
+    const avatarR = isPortrait ? 18 : 22;
+    const cx = px + avatarR + 4;
+    const cy = py + avatarR + 4 + Math.sin(sh.bobPhase) * 2.2;
+    const d = sh.data;
+
+    ctx.save();
+    // Circular badge frame
+    ctx.fillStyle = '#0e1726';
+    ctx.beginPath();
+    ctx.arc(cx, cy, avatarR + 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = sh.mood === 'shocked' ? '#ff4757' : (sh.mood === 'hype' ? '#22e58b' : d.accent);
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = d.skin;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 2, avatarR * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hair / Hat accessory
+    ctx.fillStyle = d.hair;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, avatarR * 0.72, Math.PI, Math.PI * 2);
+    ctx.fill();
+    if (d.accessory === 'headband') {
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(cx - avatarR * 0.7, cy - 6, avatarR * 1.4, 4);
+    } else if (d.accessory === 'visor') {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(cx - avatarR * 0.72, cy - 8, avatarR * 1.45, 5);
+    } else if (d.accessory === 'beret') {
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath();
+      ctx.ellipse(cx + 2, cy - 11, avatarR * 0.72, 6, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Expressive Eyes based on live mood!
+    if (sh.mood === 'hype') {
+      ctx.fillStyle = '#facc15';
+      ctx.font = `900 ${Math.round(avatarR * 0.55)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', cx - 6, cy + 1);
+      ctx.fillText('★', cx + 6, cy + 1);
+    } else if (sh.mood === 'shocked') {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx - 6, cy + 1, 4.2, 0, Math.PI * 2);
+      ctx.arc(cx + 6, cy + 1, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx - 6, cy + 1, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx + 6, cy + 1, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx - 5.5, cy + 1, 2.3, 0, Math.PI * 2);
+      ctx.arc(cx + 5.5, cy + 1, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      if (d.accessory === 'glasses') {
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - 10, cy - 2, 8, 6);
+        ctx.strokeRect(cx + 2, cy - 2, 8, 6);
+      }
+    }
+
+    // Expressive Mouth
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (sh.mood === 'hype') {
+      ctx.fillStyle = '#991b1b';
+      ctx.arc(cx, cy + 7, 5, 0, Math.PI);
+      ctx.fill();
+    } else if (sh.mood === 'shocked') {
+      ctx.fillStyle = '#0f172a';
+      ctx.ellipse(cx, cy + 9, 3.5, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (sh.mood === 'impatient') {
+      ctx.moveTo(cx - 5, cy + 9);
+      ctx.lineTo(cx + 5, cy + 8);
+      ctx.stroke();
+      // Blue sweat drop
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(cx + avatarR * 0.72, cy - 3, 2.6, 4.5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.arc(cx, cy + 6, 4.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+
+    // Shopper Nameplate tiny chip below avatar
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '800 9px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(d.name, cx, cy + avatarR + 11);
+
+    // Speech bubble cleanly right below/beside avatar (only when speaking & enough room!)
+    if (sh.speech && sh.speechTimer > 0 && !isPortrait) {
+      const bx = px;
+      const by = cy + avatarR + 18;
+      ctx.font = '800 10.5px Inter, sans-serif';
+      const maxW = Math.min(185, s.w * 0.34);
+      const tw = Math.min(maxW, ctx.measureText(sh.speech).width + 16);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
+      R3D.roundRect(ctx, bx, by, tw, 22, 8);
+      ctx.fill();
+      ctx.strokeStyle = d.accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sh.speech, bx + 8, by + 11, maxW - 14);
     }
 
     ctx.restore();
@@ -2124,14 +2838,17 @@
   document.getElementById('btn-start-rush').addEventListener('click', startRushHour);
   document.getElementById('btn-start-daily').addEventListener('click', startDailyChallenge);
 
-  // Self Check-Out Kiosk event button listeners
+  // Self Check-Out Kiosk & Power-Up button listeners
   btnOwnBag.addEventListener('click', claimOwnBagBonus);
   btnRetareScale.addEventListener('click', resolveScaleGlitch);
   btnWaveClerk.addEventListener('click', handleWaveClerk);
   btnTapPay.addEventListener('click', completeTapToPay);
+  btnScanGun.addEventListener('click', activateScanGun);
+  btnSwapBag.addEventListener('click', () => swapFullBag(false));
 
   document.getElementById('btn-menu').addEventListener('click', () => {
     state.screen = 'menu';
+    Audio.stopMusic();
     hudEl.classList.add('hidden');
     hidePluPanel();
     hideAllKioskOverlays();
@@ -2151,6 +2868,11 @@
     else if (state.mode === 'selfcheckout' && state.stage) startSelfCheckoutStage(state.stage);
     else if (state.mode === 'daily') startDailyChallenge();
     else startRushHour();
+  });
+
+  btnMusic.addEventListener('click', (e) => {
+    const off = Audio.toggleMusic();
+    e.currentTarget.classList.toggle('muted-off', off);
   });
 
   document.getElementById('btn-mute').addEventListener('click', (e) => {

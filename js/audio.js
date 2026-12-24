@@ -6,6 +6,12 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.musicMuted = false;
+      this.musicRunning = false;
+      this.musicTimer = null;
+      this.musicStep = 0;
+      this.musicNextTime = 0;
+      this.musicIntensity = 0; // 0 = base(1x), 1 = warm(2x), 2 = hot(4x+), 3 = turbo!
     }
 
     init() {
@@ -21,6 +27,153 @@
     toggleMute() {
       this.muted = !this.muted;
       return this.muted;
+    }
+
+    toggleMusic() {
+      this.musicMuted = !this.musicMuted;
+      return this.musicMuted;
+    }
+
+    setMusicIntensity(level) {
+      this.musicIntensity = Math.max(0, Math.min(3, level));
+    }
+
+    startMusic() {
+      this.init();
+      if (!this.ctx || this.musicRunning) return;
+      this.musicRunning = true;
+      this.musicStep = 0;
+      this.musicNextTime = this.ctx.currentTime + 0.05;
+      this.musicTimer = setInterval(() => this._scheduleMusic(), 45);
+    }
+
+    stopMusic() {
+      this.musicRunning = false;
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    }
+
+    _scheduleMusic() {
+      if (!this.ctx || !this.musicRunning) return;
+      const bpm = [114, 120, 127, 138][this.musicIntensity] || 114;
+      const stepDur = 60 / bpm / 4; // 16th note
+      while (this.musicNextTime < this.ctx.currentTime + 0.14) {
+        if (!this.muted && !this.musicMuted) {
+          this._playGrooveStep(this.musicStep, this.musicNextTime, stepDur);
+        }
+        this.musicNextTime += stepDur;
+        this.musicStep = (this.musicStep + 1) % 32;
+      }
+    }
+
+    _playGrooveStep(step, t, stepDur) {
+      const ctx = this.ctx;
+      const inten = this.musicIntensity;
+      const s16 = step % 16;
+
+      // 1. Kick drum (funky four-on-the-floor / syncopated pop)
+      if (s16 === 0 || s16 === 6 || s16 === 8 || (inten >= 2 && s16 === 14)) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(125, t);
+        osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+        g.gain.setValueAtTime(0.095, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t); osc.stop(t + 0.12);
+      }
+
+      // 2. Crisp hi-hat / shaker groove (16th shimmer)
+      if (s16 % 2 === 0 || inten >= 2) {
+        const accent = s16 === 4 || s16 === 12;
+        this._musicNoiseAt(t, accent ? 0.055 : 0.028, accent ? 0.045 : 0.018, accent ? 4800 : 7500);
+      }
+
+      // 3. Bossa-funk electric piano chords (4-bar progression: Fmaj7 -> G7 -> Em7 -> Am7)
+      const bar = Math.floor(step / 8);
+      const chordRoots = [174.61, 196.0, 164.81, 220.0]; // F3, G3, E3, A3
+      const chordOffsets = [
+        [0, 4, 7, 11], // Fmaj7
+        [0, 4, 7, 10], // G7
+        [0, 3, 7, 10], // Em7
+        [0, 3, 7, 10]  // Am7
+      ];
+      if (s16 === 0 || s16 === 3 || s16 === 10 || (inten >= 1 && s16 === 6)) {
+        const root = chordRoots[bar];
+        const ivs = chordOffsets[bar];
+        for (const semitone of ivs) {
+          const f = root * Math.pow(2, semitone / 12);
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, t);
+          g.gain.setValueAtTime(0.022, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + stepDur * 2.2);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + stepDur * 2.3);
+        }
+      }
+
+      // 4. Funky slap bassline (layers in at 2x combo / intensity >= 1)
+      if (inten >= 1) {
+        const bassPattern = [0, -1, 0, 12, -1, 7, 0, -1];
+        const semi = bassPattern[step % 8];
+        if (semi >= 0) {
+          const baseFreq = (chordRoots[bar] * 0.5) * Math.pow(2, semi / 12);
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sawtooth';
+          const flt = ctx.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.setValueAtTime(520, t);
+          flt.frequency.exponentialRampToValueAtTime(190, t + stepDur * 1.4);
+          osc.frequency.setValueAtTime(baseFreq, t);
+          g.gain.setValueAtTime(0.055, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + stepDur * 1.5);
+          osc.connect(flt); flt.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + stepDur * 1.6);
+        }
+      }
+
+      // 5. Upbeat arcade synth melody (layers in at 4x+ combo / intensity >= 2)
+      if (inten >= 2) {
+        const melNotes = [
+          523.25, 0, 659.25, 587.33, 0, 783.99, 659.25, 0,
+          880.0, 783.99, 0, 659.25, 587.33, 659.25, 523.25, 0
+        ];
+        const f = melNotes[s16];
+        if (f > 0) {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = inten >= 3 ? 'square' : 'sine';
+          osc.frequency.setValueAtTime(inten >= 3 ? f * 2 : f, t);
+          g.gain.setValueAtTime(inten >= 3 ? 0.026 : 0.042, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + stepDur * 1.4);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + stepDur * 1.5);
+        }
+      }
+    }
+
+    _musicNoiseAt(t, dur, vol, freq) {
+      const ctx = this.ctx;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.3));
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'highpass';
+      flt.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      src.start(t);
     }
 
     _tone(freq, dur, type = 'sine', vol = 0.14, delay = 0, slideTo = null) {
@@ -175,6 +328,39 @@
       this._tone(1046.5, 0.09, 'sine', 0.13, 0);
       this._tone(1318.51, 0.14, 'sine', 0.14, 0.095);
       this._noise(0.16, 0.11, 3000, 'bandpass', 0.22);
+    }
+
+    playDriveBy() {
+      // Electric trick-shot chord sweep!
+      this._tone(880, 0.08, 'triangle', 0.12, 0, 1760);
+      this._tone(1318.5, 0.12, 'sine', 0.12, 0.04, 1567.98);
+      this._tone(2093, 0.14, 'sine', 0.09, 0.08);
+    }
+
+    playZapGun() {
+      // Pew-BEEP handheld laser gun zap!
+      this._tone(1680, 0.075, 'sawtooth', 0.08, 0, 520);
+      this._tone(1396.9, 0.08, 'sine', 0.11, 0.045);
+    }
+
+    playGunReady() {
+      this._tone(440, 0.07, 'triangle', 0.11, 0, 880);
+      this._tone(880, 0.12, 'sine', 0.12, 0.07, 1320);
+    }
+
+    playBagSwap() {
+      this._noise(0.14, 0.13, 1900, 'bandpass');
+      this._tone(523.25, 0.07, 'triangle', 0.1, 0.03, 783.99);
+    }
+
+    playSquish() {
+      // Comical heavy-on-fragile crunch!
+      this._noise(0.18, 0.16, 950, 'bandpass');
+      this._tone(240, 0.16, 'sawtooth', 0.1, 0, 82);
+    }
+
+    playShopperPop() {
+      this._tone(392, 0.06, 'sine', 0.08, 0, 587.33);
     }
   }
 

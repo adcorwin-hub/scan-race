@@ -45,6 +45,7 @@
             </div>
           </div>
         </div>
+        <button id="btn-music" class="icon-btn" title="Toggle Funky Music" aria-label="Music">🎵</button>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Sound">🔊</button>
       </div>
     </header>
@@ -144,6 +145,20 @@
         </div>
         <div class="plu-hint">Tap digits or use keyboard 0–9</div>
       </aside>
+
+      <!-- HANDHELD SCAN GUN POWER-UP BUTTON -->
+      <button id="btn-scan-gun" class="scan-gun-btn hidden" title="Activate Handheld Scan Gun (G)">
+        <span class="gun-icon">🔫</span>
+        <span class="gun-meta">
+          <strong id="gun-btn-title">SCAN GUN</strong>
+          <small id="gun-btn-sub">0/5 CHARGE</small>
+        </span>
+      </button>
+
+      <!-- BAG FULL SWAP BUTTON -->
+      <button id="btn-swap-bag" class="swap-bag-btn hidden" title="Swap Full Bag (B)">
+        🛍️ BAG FULL! SWAP (+150)
+      </button>
 
       <!-- QUICK CONTROLS HINT PILL -->
       <div id="controls-hint" class="controls-hint hidden">
@@ -250,6 +265,7 @@
 
         <div class="receipt-box">
           <div class="receipt-top">=== SCAN RACE RECEIPT ===</div>
+          <div id="res-stamp" class="receipt-stamp">⭐ SPEED CASHIER</div>
           <div class="receipt-row"><span>Items Processed</span><strong id="res-items">0</strong></div>
           <div class="receipt-row"><span>Max Combo Streak</span><strong id="res-streak">0</strong></div>
           <div class="receipt-row"><span>Laser Lock Snaps</span><strong id="res-snaps">0</strong></div>
