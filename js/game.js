@@ -51,10 +51,11 @@
         express: parsed.express || {},
         selfcheckout: parsed.selfcheckout || {},
         rush: parsed.rush || { score: 0, wave: 0 },
-        daily: parsed.daily || {}
+        daily: parsed.daily || {},
+        foodSet: parsed.foodSet || 'parody'
       };
     } catch {
-      return { express: {}, selfcheckout: {}, rush: { score: 0, wave: 0 }, daily: {} };
+      return { express: {}, selfcheckout: {}, rush: { score: 0, wave: 0 }, daily: {}, foodSet: 'parody' };
     }
   }
   function persistSave(data) {
@@ -63,6 +64,7 @@
     } catch {}
   }
   let saveData = loadSave();
+  Items.setActiveFoodSet(saveData.foodSet);
 
   // Layout state (recomputed on resize for Landscape Desktop & Portrait Mobile)
   let W = 0, H = 0, DPR = 1, isPortrait = false;
@@ -1820,7 +1822,7 @@
     ctx.lineTo(sc.x - glassR * 0.55, sc.y + glassR * 0.45);
     ctx.stroke();
 
-    // Idle callout when scanner is empty
+    // Idle callout when scanner is empty, OR active item nameplate at bottom of scanner deck
     if (!state.activeItem) {
       ctx.fillStyle = 'rgba(148,163,184,0.65)';
       ctx.font = '800 13px Inter, sans-serif';
@@ -1830,6 +1832,24 @@
           ? (isPortrait ? 'GRAB ANY ITEM FROM CART ABOVE' : 'GRAB ANY ITEM FROM YOUR CART')
           : (isPortrait ? 'SWIPE ITEM DOWN HERE TO SCAN' : 'SWIPE OR CLICK BELT ITEM TO SCAN');
       ctx.fillText(promptMsg, sc.x, sc.y + 4);
+    } else {
+      const it = state.activeItem;
+      const plateY = s.y + 56;
+      const tagPart = it.tagline ? ` · "${it.tagline}"` : '';
+      const pricePart = it.price > 0 ? ` · $${it.price.toFixed(2)}` : '';
+      const infoText = `${it.emoji} ${it.name}${tagPart}${pricePart}`;
+      ctx.font = '800 11.5px JetBrains Mono, monospace';
+      const tw = Math.min(s.w - 28, ctx.measureText(infoText).width + 24);
+      ctx.fillStyle = 'rgba(9, 15, 24, 0.88)';
+      R3D.roundRect(ctx, sc.x - tw / 2, plateY - 12, tw, 24, 999);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#f1f5f9';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(infoText, sc.x, plateY + 0.5, s.w - 40);
     }
 
     ctx.restore();
@@ -2008,7 +2028,32 @@
   }
 
   // ==================== MENU & UI WIRING ====================
+  function renderFoodSetPicker() {
+    const wrap = document.getElementById('foodset-buttons');
+    const descEl = document.getElementById('foodset-desc');
+    if (!wrap) return;
+    const active = Items.getActiveFoodSet();
+    wrap.innerHTML = '';
+    for (const fs of Items.listFoodSets()) {
+      const btn = document.createElement('button');
+      btn.className = 'foodset-btn' + (fs.id === active.id ? ' active' : '');
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(fs.id === active.id));
+      btn.textContent = fs.label;
+      btn.addEventListener('click', () => {
+        Items.setActiveFoodSet(fs.id);
+        saveData.foodSet = fs.id;
+        persistSave(saveData);
+        renderFoodSetPicker();
+      });
+      wrap.appendChild(btn);
+    }
+    if (descEl) descEl.textContent = active.desc;
+  }
+
   function renderMenuCards() {
+    renderFoodSetPicker();
     const grid = document.getElementById('express-stage-list');
     grid.innerHTML = '';
     for (const st of Items.EXPRESS_STAGES) {

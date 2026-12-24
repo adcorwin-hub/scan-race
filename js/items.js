@@ -384,10 +384,116 @@
     }
   ];
 
+  // Swappable Food Label Sets ("Parody Mart", "Classic Grocer", "Artisanal Co-Op", plus extensible registration)
+  const FOOD_SETS = {
+    parody: {
+      id: 'parody',
+      label: '🤪 Parody Mart',
+      shortName: 'Parody Mart',
+      desc: 'Goofy supermarket knockoffs & cartoon packaging graphics.',
+      funnyProduce: true,
+      overrides: {
+        cereal: { name: 'Oops! All Cardboard', shortLabel: 'OOPS! BOX', tagline: '100% FIBER', art: 'cereal_goofy' },
+        milk: { name: 'Udderly Suspicious', shortLabel: 'MOO JUICE', tagline: 'PROBABLY COW', art: 'cow_shades' },
+        pasta: { name: 'No-Gret-ti Pasta', shortLabel: 'NOGRETTI', tagline: 'AL DENTE-ISH', art: 'mustache_pasta' },
+        soda: { name: 'Dr. Questionable', shortLabel: 'DR. MAYBE', tagline: '23 MYSTERIES', art: 'beaker_fizz' },
+        soup: { name: 'Camp-Meh Tomato', shortLabel: 'MEH SOUP', tagline: 'WARM & RED', art: 'grumpy_tomato' },
+        chips: { name: '90% Air Chips', shortLabel: '90% AIR', tagline: 'BONUS CRISP!', art: 'air_cloud' },
+        peas: { name: 'Frostbite Peas', shortLabel: 'BRRR PEAS', tagline: 'SOLID ICE', art: 'shiver_pea' },
+        eggs: { name: '12 Tiny Dinosaurs', shortLabel: 'DINO EGGS', tagline: 'NO DROPPY', art: 'dino_egg' },
+        marinara: { name: "Nonna's Lawsuit Sauce", shortLabel: "NONNA'S", tagline: 'VERY SPICY', art: 'angry_chef' },
+        cake: { name: 'Birthday Regret Cake', shortLabel: 'REGRET CAKE', tagline: '4000 CAL', art: 'tilted_cake' },
+        bulbs: { name: 'Blinding Sun Bulbs', shortLabel: 'SUN BULBS', tagline: 'MY EYES!!', art: 'shades_bulb' },
+        bananas: { name: 'Yellow Boomerangs', shortLabel: 'BANANERANG', tagline: 'COMES BACK', art: 'produce_fun' },
+        avocado: { name: 'Millennial Mortgage', shortLabel: 'AVO-DEBT', tagline: 'RIPE 2 MIN', art: 'produce_fun' },
+        apple: { name: 'Doctor Repellent', shortLabel: 'DOC-B-GONE', tagline: '1 PER DAY', art: 'produce_fun' },
+        orange: { name: 'Aggressive Citrus', shortLabel: 'ORB-ANGE', tagline: 'ZESTY!!', art: 'produce_fun' },
+        dragonfruit: { name: 'Spiky Mythic Fruit', shortLabel: 'DRAGON?!', tagline: 'HOT STUFF', art: 'produce_fun' },
+        cider: { name: 'Fancy Grape Fizz', shortLabel: 'FANCY FIZZ', tagline: 'PINKIES UP', art: 'top_hat' },
+        mystery: { name: 'Mystery Manager Box', shortLabel: 'WHO KNOWS?', tagline: '50% OFF!!', art: 'sweat_q' }
+      }
+    },
+    classic: {
+      id: 'classic',
+      label: '🏪 Classic Grocer',
+      shortName: 'Classic Grocer',
+      desc: 'Clean, straightforward supermarket brands and classic icons.',
+      funnyProduce: false,
+      overrides: {
+        cereal: { name: "Crunch-O's Cereal", shortLabel: 'CRUNCH-O', tagline: 'WHOLE GRAIN', art: 'classic_wheat' },
+        milk: { name: 'Farm Fresh Milk', shortLabel: 'WHOLE MILK', tagline: 'VITAMIN D', art: 'classic_drop' },
+        pasta: { name: 'Rigatoni Pasta', shortLabel: 'RIGATONI', tagline: 'ENRICHED', art: 'classic_wheat' },
+        soda: { name: 'FizzPop Cola', shortLabel: 'FIZZPOP', tagline: 'CLASSIC COLA', art: 'classic_bubbles' },
+        soup: { name: 'Tomato Soup Tin', shortLabel: 'TOMATO', tagline: 'CONDENSED', art: 'classic_tomato' },
+        chips: { name: 'Kettle Chips', shortLabel: 'SEA SALT', tagline: 'KETTLE COOKED', art: 'classic_chip' },
+        peas: { name: 'Frozen Sweet Peas', shortLabel: 'SWEET PEAS', tagline: 'GRADE A', art: 'classic_leaf' },
+        eggs: { name: 'Farm Eggs (12)', shortLabel: 'GRADE A EGGS', tagline: 'LARGE BROWN', art: 'classic_egg' },
+        marinara: { name: 'Marinara Glass Jar', shortLabel: 'MARINARA', tagline: 'HOMESTYLE', art: 'classic_tomato' },
+        cake: { name: 'Artisan Berry Cake', shortLabel: 'BERRY CAKE', tagline: 'FRESH BAKED', art: 'classic_cake' },
+        bulbs: { name: 'LED Glass Bulbs', shortLabel: '60W LED', tagline: 'SOFT WHITE', art: 'classic_bulb' },
+        bananas: { name: 'Organic Bananas', shortLabel: 'BANANAS', tagline: 'FRESH', art: 'produce_clean' },
+        avocado: { name: 'Hass Avocados', shortLabel: 'AVOCADO', tagline: 'FRESH', art: 'produce_clean' },
+        apple: { name: 'Honeycrisp Apples', shortLabel: 'APPLES', tagline: 'ORCHARD', art: 'produce_clean' },
+        orange: { name: 'Navel Oranges', shortLabel: 'ORANGES', tagline: 'CITRUS', art: 'produce_clean' },
+        dragonfruit: { name: 'Dragonfruit', shortLabel: 'DRAGONFRUIT', tagline: 'TROPICAL', art: 'produce_clean' },
+        cider: { name: 'Sparkling Cider 4-Pk', shortLabel: 'CIDER 4PK', tagline: 'NON-ALC', art: 'classic_bubbles' },
+        mystery: { name: 'Manager Clearance', shortLabel: 'CLEARANCE', tagline: 'MARKED DOWN', art: 'classic_tag' }
+      }
+    },
+    gourmet: {
+      id: 'gourmet',
+      label: '✨ Artisanal Co-Op',
+      shortName: 'Artisanal Co-Op',
+      desc: 'Ridiculously fancy, overpriced organic boutique labels.',
+      funnyProduce: false,
+      overrides: {
+        cereal: { name: 'Heirloom Ancient Flakes', shortLabel: 'ANCIENT O', tagline: 'HAND-MILLED', art: 'gourmet_star' },
+        milk: { name: 'Artisanal Cloud Milk', shortLabel: 'CLOUD MILK', tagline: 'GRASS-WHISPER', art: 'gourmet_leaf' },
+        pasta: { name: 'Hand-Massaged Rigatoni', shortLabel: 'SLOW PASTA', tagline: 'BRONZE DIE', art: 'gourmet_star' },
+        soda: { name: 'Botanical Tonic Fizz', shortLabel: 'BOTANICAL', tagline: 'SMALL BATCH', art: 'gourmet_leaf' },
+        soup: { name: 'Sun-Kissed Tomato Bisque', shortLabel: 'BISQUE', tagline: 'VELVETY', art: 'gourmet_crown' },
+        chips: { name: 'Himalayan Mist Crisps', shortLabel: 'MIST CRISPS', tagline: 'PINK SALT', art: 'gourmet_star' },
+        peas: { name: 'Foraged Tundra Peas', shortLabel: 'TUNDRA PEA', tagline: 'FLASH CHILLED', art: 'gourmet_leaf' },
+        eggs: { name: 'Free-Range Zen Eggs', shortLabel: 'ZEN EGGS', tagline: 'PASTURE YOGA', art: 'gourmet_crown' },
+        marinara: { name: 'Tuscan Heirloom Coulis', shortLabel: 'COULIS', tagline: 'SINGLE VINE', art: 'gourmet_crown' },
+        cake: { name: 'Deconstructed Berry Tart', shortLabel: 'ART TART', tagline: 'PATISSERIE', art: 'gourmet_star' },
+        bulbs: { name: 'Warm Edison Ambience', shortLabel: 'AMBIENCE', tagline: '2700K GLOW', art: 'gourmet_star' },
+        bananas: { name: 'Fair-Trade Moon Bananas', shortLabel: 'MOON FRUIT', tagline: 'BIODYNAMIC', art: 'produce_clean' },
+        avocado: { name: 'Single-Origin Toast Fruit', shortLabel: 'TOAST AVO', tagline: 'CREAMY', art: 'produce_clean' },
+        apple: { name: 'Heritage Orchard Pomme', shortLabel: 'POMME', tagline: 'HAND-PICKED', art: 'produce_clean' },
+        orange: { name: 'Solar-Charged Citrus', shortLabel: 'SOLAR ORB', tagline: 'SUN-DRENCHED', art: 'produce_clean' },
+        dragonfruit: { name: 'Exotic Pitaya Essence', shortLabel: 'PITAYA', tagline: 'RARE HARVEST', art: 'produce_clean' },
+        cider: { name: 'Biodynamic Orchard Brut', shortLabel: 'ORCHARD BRUT', tagline: 'VINTAGE', art: 'gourmet_crown' },
+        mystery: { name: 'Curated Mystery Box', shortLabel: 'CURATED?', tagline: 'BESPOKE', art: 'gourmet_crown' }
+      }
+    }
+  };
+
+  let activeFoodSetId = 'parody';
+
+  function getActiveFoodSet() {
+    return FOOD_SETS[activeFoodSetId] || FOOD_SETS.parody;
+  }
+
+  function setActiveFoodSet(id) {
+    if (FOOD_SETS[id]) activeFoodSetId = id;
+    return getActiveFoodSet();
+  }
+
+  function listFoodSets() {
+    return Object.values(FOOD_SETS);
+  }
+
+  function registerFoodSet(id, def) {
+    FOOD_SETS[id] = { id, ...def };
+  }
+
   let nextUid = 1;
 
   function makeItemInstance(templateId, rng = Math.random) {
     const tpl = CATALOG[templateId] || CATALOG.cereal;
+    const foodSet = getActiveFoodSet();
+    const ov = (foodSet.overrides && foodSet.overrides[tpl.id]) || {};
     // Choose which 3D face holds the barcode (boxes: 1..5 avoiding front=0 initially; cylinders: angle)
     const barcodeFaces = [1, 2, 3, 4, 5]; // back, right, left, top, bottom
     const barcodeFace = tpl.category === 'coupon' ? 1 : barcodeFaces[Math.floor(rng() * barcodeFaces.length)];
@@ -402,6 +508,12 @@
       uid: nextUid++,
       templateId: tpl.id,
       ...tpl,
+      name: ov.name || tpl.name,
+      shortLabel: ov.shortLabel || tpl.shortLabel,
+      tagline: ov.tagline || '',
+      art: ov.art || null,
+      funnyProduce: Boolean(foodSet.funnyProduce),
+      foodSetId: foodSet.id,
       crinkled: Boolean(tpl.crinkled),
       fragile: Boolean(tpl.fragile),
       needsAttendant: Boolean(tpl.needsAttendant),
@@ -536,8 +648,13 @@
 
   global.ScanItems = {
     CATALOG,
+    FOOD_SETS,
     EXPRESS_STAGES,
     SELF_CHECKOUT_STAGES,
+    getActiveFoodSet,
+    setActiveFoodSet,
+    listFoodSets,
+    registerFoodSet,
     createRng,
     getTodayKey,
     makeItemInstance,

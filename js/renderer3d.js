@@ -286,29 +286,31 @@
       const lw = item.scanned ? 2.4 : (item.fragile ? 1.8 : 1.2);
       fillQuad(ctx, pts, baseFill, stroke, lw);
 
-      // Decorative brand stripe on front face (when not the barcode face)
+      // Decorative brand label & funny packaging art on front face (when not the barcode face)
       if (f.isFront && f.id !== item.barcodeFace) {
-        const b0 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.08, 0.22), cx, cy, scale);
-        const b1 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.92, 0.22), cx, cy, scale);
-        const b2 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.92, 0.56), cx, cy, scale);
-        const b3 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.08, 0.56), cx, cy, scale);
-        fillQuad(ctx, [b0, b1, b2, b3], shadeColor(item.colors.secondary, lit), null);
-
-        // Brand text centered on front face
-        const center = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.5, 0.4), cx, cy, scale);
-        const right = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.85, 0.4), cx, cy, scale);
-        const angle = Math.atan2(right[1] - center[1], right[0] - center[0]);
-        const span = Math.hypot(right[0] - center[0], right[1] - center[1]);
-        if (span > 12) {
-          ctx.save();
-          ctx.translate(center[0], center[1]);
-          ctx.rotate(angle);
-          ctx.fillStyle = item.colors.accent;
-          ctx.font = `900 ${Math.max(8, Math.min(15, span * 0.38))}px Inter, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(item.shortLabel, 0, 0);
-          ctx.restore();
+        if (item.category === 'divider') {
+          const b0 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.06, 0.18), cx, cy, scale);
+          const b1 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.94, 0.18), cx, cy, scale);
+          const b2 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.94, 0.82), cx, cy, scale);
+          const b3 = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.06, 0.82), cx, cy, scale);
+          fillQuad(ctx, [b0, b1, b2, b3], shadeColor(item.colors.secondary, lit), null);
+          const center = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.5, 0.5), cx, cy, scale);
+          const right = projectPoint(bilerp3(wpts[0], wpts[1], wpts[2], wpts[3], 0.88, 0.5), cx, cy, scale);
+          const angle = Math.atan2(right[1] - center[1], right[0] - center[0]);
+          const span = Math.hypot(right[0] - center[0], right[1] - center[1]);
+          if (span > 12) {
+            ctx.save();
+            ctx.translate(center[0], center[1]);
+            ctx.rotate(angle);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = `900 ${Math.max(8, Math.min(13, span * 0.25))}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(item.shortLabel, 0, 0);
+            ctx.restore();
+          }
+        } else {
+          drawPackageLabelOnQuad(ctx, wpts[0], wpts[1], wpts[2], wpts[3], cx, cy, scale, item, lit);
         }
       }
 
@@ -434,7 +436,346 @@
       const v0 = topW[6], v1 = topW[9], v2 = botW[9], v3 = botW[6];
       drawBarcodeOn3DQuad(ctx, v0, v1, v2, v3, cx, cy, scale, item, opts.highlightState);
     }
+
+    // Draw funny brand label & graphic on the front side of cylinder (segments 12..2 around +Z) when facing viewer!
+    const frontN = quatRotateVec(item.quat, [0, 0, 1]);
+    if (frontN[2] > 0.25) {
+      const litFront = 0.65 + Math.max(0, dot3(frontN, LIGHT_DIR)) * 0.4;
+      drawPackageLabelOnQuad(ctx, topW[12], topW[2], botW[2], botW[12], cx, cy, scale, item, litFront, true);
+    }
     return barcodePanelBounds;
+  }
+
+  // Maps a crisp local [-50..50, -50..50] packaging label & cartoon graphic onto any 3D quad!
+  function drawPackageLabelOnQuad(ctx, v0, v1, v2, v3, cx, cy, scale, item, lit = 1, isCylinder = false) {
+    const padU = isCylinder ? 0.04 : 0.07;
+    const padV = isCylinder ? 0.18 : 0.07;
+    const p0 = projectPoint(bilerp3(v0, v1, v2, v3, padU, padV), cx, cy, scale);
+    const p1 = projectPoint(bilerp3(v0, v1, v2, v3, 1 - padU, padV), cx, cy, scale);
+    const p2 = projectPoint(bilerp3(v0, v1, v2, v3, 1 - padU, 1 - padV), cx, cy, scale);
+    const p3 = projectPoint(bilerp3(v0, v1, v2, v3, padU, 1 - padV), cx, cy, scale);
+
+    const midX = (p0[0] + p1[0] + p2[0] + p3[0]) * 0.25;
+    const midY = (p0[1] + p1[1] + p2[1] + p3[1]) * 0.25;
+    const ux = ((p1[0] + p2[0]) * 0.5 - (p0[0] + p3[0]) * 0.5) * 0.5;
+    const uy = ((p1[1] + p2[1]) * 0.5 - (p0[1] + p3[1]) * 0.5) * 0.5;
+    const vx = ((p3[0] + p2[0]) * 0.5 - (p0[0] + p1[0]) * 0.5) * 0.5;
+    const vy = ((p3[1] + p2[1]) * 0.5 - (p0[1] + p1[1]) * 0.5) * 0.5;
+
+    const det = ux * vy - uy * vx;
+    if (det < 95) return; // Skip tiny or grazing faces
+
+    ctx.save();
+    ctx.transform(ux / 50, uy / 50, vx / 50, vy / 50, midX, midY);
+
+    const isGourmet = item.foodSetId === 'gourmet';
+    // Label backing badge
+    ctx.fillStyle = isGourmet ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.9)';
+    roundRect(ctx, -46, -44, 92, 88, 10);
+    ctx.fill();
+    ctx.strokeStyle = isGourmet ? '#facc15' : shadeColor(item.colors.secondary, lit);
+    ctx.lineWidth = isGourmet ? 3.2 : 3;
+    ctx.stroke();
+
+    // Top accent ribbon
+    if (!isGourmet) {
+      ctx.fillStyle = shadeColor(item.colors.secondary, lit);
+      roundRect(ctx, -44, -42, 88, 13, 6);
+      ctx.fill();
+    }
+
+    // Custom vector packaging illustration in upper/mid canvas (y = -11)
+    drawArtGraphic(ctx, item.art, item.colors, isGourmet);
+
+    // Bold brand name
+    ctx.fillStyle = isGourmet ? '#fef3c7' : '#0f172a';
+    const lbl = item.shortLabel || item.name;
+    const fontSize = lbl.length > 9 ? 12.5 : (lbl.length > 7 ? 14.5 : 16.5);
+    ctx.font = `900 ${fontSize}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lbl, 0, 22);
+
+    // Cheeky subtitle / tagline
+    if (item.tagline) {
+      ctx.fillStyle = isGourmet ? '#facc15' : '#475569';
+      ctx.font = '800 9.5px JetBrains Mono, monospace';
+      ctx.fillText(item.tagline, 0, 36);
+    }
+
+    ctx.restore();
+  }
+
+  function drawArtGraphic(ctx, art, colors, isGourmet) {
+    ctx.save();
+    ctx.translate(0, -10);
+
+    switch (art) {
+      case 'cow_shades':
+        // Cute cow face wearing cool sunglasses!
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(0, 2, 18, 15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Ears
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.ellipse(-18, -6, 6, 3.5, -0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(18, -6, 6, 3.5, 0.4, 0, Math.PI * 2); ctx.fill();
+        // Cow spot
+        ctx.beginPath(); ctx.arc(-7, -7, 5, 0, Math.PI * 2); ctx.fill();
+        // Pink snout
+        ctx.fillStyle = '#f9a8d4';
+        ctx.beginPath(); ctx.ellipse(0, 10, 12, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#831843';
+        ctx.beginPath(); ctx.arc(-4, 10, 1.8, 0, Math.PI * 2); ctx.arc(4, 10, 1.8, 0, Math.PI * 2); ctx.fill();
+        // Cool dark shades
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-15, -6, 13, 8);
+        ctx.fillRect(2, -6, 13, 8);
+        ctx.fillRect(-2, -4, 4, 3);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-13, -4, 4, 2);
+        ctx.fillRect(4, -4, 4, 2);
+        break;
+
+      case 'cereal_goofy':
+        // Startled cereal bowl with giant googly eyes & flying O's!
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(0, 4, 17, 0, Math.PI); ctx.closePath(); ctx.fill();
+        // Floating O rings
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(-13, -11, 4.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(14, -10, 4.5, 0, Math.PI * 2); ctx.stroke();
+        // Giant googly eyes
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(-6, -3, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(7, -3, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(-4, -3, 3, 0, Math.PI * 2); ctx.arc(9, -1, 3, 0, Math.PI * 2); ctx.fill();
+        // Surprised O mouth
+        ctx.beginPath(); ctx.arc(0, 11, 3.8, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'mustache_pasta':
+        // Dramatic handlebar chef mustache + curly pasta swirl!
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(0, -10, 9, Math.PI * 0.2, Math.PI * 1.8); ctx.stroke();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.quadraticCurveTo(-12, -8, -24, 4);
+        ctx.quadraticCurveTo(-12, 14, 0, 6);
+        ctx.quadraticCurveTo(12, 14, 24, 4);
+        ctx.quadraticCurveTo(12, -8, 0, 2);
+        ctx.fill();
+        break;
+
+      case 'beaker_fizz':
+        // Bubbling mad-scientist soda flask!
+        ctx.fillStyle = '#e11d48';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-6, -15); ctx.lineTo(6, -15); ctx.lineTo(6, -5);
+        ctx.lineTo(17, 14); ctx.lineTo(-17, 14); ctx.lineTo(-6, -5);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // Fizzy bubbles
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(-5, -20, 3.5, 0, Math.PI * 2); ctx.arc(6, -22, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(0, 6, 3, 0, Math.PI * 2); ctx.arc(-7, 9, 2.5, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'grumpy_tomato':
+        // Unimpressed grumpy tomato!
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#7f1d1d';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(0, 2, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#16a34a';
+        ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(-7, -19); ctx.lineTo(0, -10); ctx.lineTo(7, -19); ctx.closePath(); ctx.fill();
+        // Grumpy brow & flat mouth
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath(); ctx.moveTo(-10, -4); ctx.lineTo(-2, -1); ctx.moveTo(10, -4); ctx.lineTo(2, -1); ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(-6, 1, 2.2, 0, Math.PI * 2); ctx.arc(6, 1, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-7, 9); ctx.lineTo(7, 8); ctx.stroke();
+        break;
+
+      case 'air_cloud':
+        // Giant puffy cloud of "AIR" with ONE tiny sad potato chip!
+        ctx.fillStyle = '#bae6fd';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-10, -2, 10, 0, Math.PI * 2);
+        ctx.arc(0, -8, 12, 0, Math.PI * 2);
+        ctx.arc(11, -2, 10, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0369a1';
+        ctx.font = '900 10px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('AIR', 0, -2);
+        // Single tiny chip at bottom
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.ellipse(0, 14, 7, 4, 0.2, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'shiver_pea':
+        // Freezing shivering blue-green pea with cozy red scarf!
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Chattering eyes & zig-zag mouth
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(-5, -4, 2.5, 0, Math.PI * 2); ctx.arc(5, -4, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-7, 5); ctx.lineTo(-3, 2); ctx.lineTo(0, 5); ctx.lineTo(3, 2); ctx.lineTo(7, 5); ctx.stroke();
+        // Red winter scarf
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-13, 10, 26, 6);
+        break;
+
+      case 'dino_egg':
+        // Cracked egg with wide glowing little dino eyes peeking out!
+        ctx.fillStyle = '#fef3c7';
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.ellipse(0, 2, 14, 17, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Dark crack band
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.moveTo(-13, -3); ctx.lineTo(-5, -7); ctx.lineTo(0, -2); ctx.lineTo(6, -7); ctx.lineTo(13, -3);
+        ctx.lineTo(13, 5); ctx.lineTo(5, 2); ctx.lineTo(0, 6); ctx.lineTo(-6, 2); ctx.lineTo(-13, 5);
+        ctx.closePath(); ctx.fill();
+        // Glowing yellow eyes inside crack
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(-5, 0, 2.7, 0, Math.PI * 2); ctx.arc(5, 0, 2.7, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'angry_chef':
+        // Angry Nonna chef hat + intense brows!
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-8, -11, 7, 0, Math.PI * 2); ctx.arc(0, -14, 8, 0, Math.PI * 2); ctx.arc(8, -11, 7, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fecaca';
+        ctx.beginPath(); ctx.arc(0, 5, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#b91c1c';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-1, 3); ctx.moveTo(8, 0); ctx.lineTo(1, 3); ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(-4, 5, 2, 0, Math.PI * 2); ctx.arc(4, 5, 2, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'tilted_cake':
+        // Crooked birthday cake with bright flame!
+        ctx.fillStyle = '#f472b6';
+        ctx.strokeStyle = '#831843';
+        ctx.lineWidth = 2;
+        roundRect(ctx, -16, -2, 32, 18, 5); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(-14, 5, 28, 4);
+        // Crooked candle
+        ctx.save(); ctx.rotate(0.22);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(-3, -14, 6, 13);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.ellipse(0, -18, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        break;
+
+      case 'shades_bulb':
+        // Blazing lightbulb wearing sunglasses!
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15 - 2);
+          ctx.lineTo(Math.cos(a) * 21, Math.sin(a) * 21 - 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(0, -2, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(-6, 10, 12, 7);
+        // Shades on bulb
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-10, -5, 9, 6);
+        ctx.fillRect(1, -5, 9, 6);
+        break;
+
+      case 'top_hat':
+        // Fancy top hat & golden monocle!
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-11, -18, 22, 20);
+        ctx.fillRect(-19, 1, 38, 5);
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(-11, -3, 22, 4);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(8, 12, 6, 0, Math.PI * 2); ctx.stroke();
+        break;
+
+      case 'sweat_q':
+        // Sweating giant mystery question mark!
+        ctx.fillStyle = '#ea580c';
+        ctx.font = '900 32px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', 0, 2);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.ellipse(15, -8, 3, 5, 0.3, 0, Math.PI * 2); ctx.fill();
+        break;
+
+      case 'gourmet_star':
+      case 'gourmet_leaf':
+      case 'gourmet_crown':
+        // Minimalist golden artisanal boutique emblem
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.5;
+        if (art === 'gourmet_crown') {
+          ctx.beginPath();
+          ctx.moveTo(-16, 10); ctx.lineTo(-14, -8); ctx.lineTo(-5, 2);
+          ctx.lineTo(0, -12); ctx.lineTo(5, 2); ctx.lineTo(14, -8); ctx.lineTo(16, 10);
+          ctx.closePath(); ctx.fill();
+        } else if (art === 'gourmet_leaf') {
+          ctx.beginPath(); ctx.ellipse(0, 0, 9, 16, 0.45, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(-7, 11); ctx.lineTo(7, -11); ctx.stroke();
+        } else {
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            const rad = i % 2 === 0 ? 15 : 6;
+            const x = Math.cos(a) * rad, y = Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.closePath(); ctx.fill();
+        }
+        break;
+
+      default:
+        // Clean classic supermarket emblem
+        ctx.fillStyle = colors.primary;
+        ctx.strokeStyle = colors.secondary;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+        break;
+    }
+
+    ctx.restore();
   }
 
   function drawProduceItem(ctx, item, cx, cy, scale) {
@@ -527,12 +868,40 @@
       }
     }
 
+    // Optional funny cartoon face on produce when Parody Mart food set is active!
+    if (item.funnyProduce && r > 18) {
+      ctx.save();
+      if (kind === 'orange') {
+        // Cool shades on Aggressive Citrus
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-r * 0.42, -r * 0.34, r * 0.36, r * 0.22);
+        ctx.fillRect(r * 0.06, -r * 0.34, r * 0.36, r * 0.22);
+        ctx.fillRect(-r * 0.06, -r * 0.28, r * 0.12, r * 0.08);
+      } else {
+        // Goofy expressive eyes above the sticker
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(-r * 0.2, -r * 0.24, r * 0.14, 0, Math.PI * 2);
+        ctx.arc(r * 0.2, -r * 0.24, r * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(-r * 0.17, -r * 0.24, r * 0.065, 0, Math.PI * 2);
+        ctx.arc(r * 0.23, -r * 0.24, r * 0.065, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Crisp oval produce PLU sticker right on the fruit!
     ctx.fillStyle = item.scanned ? '#dcfce7' : '#fffbeb';
     ctx.strokeStyle = item.scanned ? '#22c55e' : '#f59e0b';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(0, r * 0.12, Math.max(22, r * 0.42), Math.max(12, r * 0.22), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, r * 0.16, Math.max(22, r * 0.44), Math.max(12, r * 0.22), 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -540,7 +909,7 @@
     ctx.font = `900 ${Math.max(10, Math.round(r * 0.24))}px JetBrains Mono, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(item.scanned ? '✓ OK' : item.plu, 0, r * 0.13);
+    ctx.fillText(item.scanned ? '✓ OK' : item.plu, 0, r * 0.17);
 
     ctx.restore();
   }
