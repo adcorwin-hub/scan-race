@@ -34,6 +34,9 @@
   const btnScanGun = document.getElementById('btn-scan-gun');
   const gunBtnTitle = document.getElementById('gun-btn-title');
   const gunBtnSub = document.getElementById('gun-btn-sub');
+  const gunPhaseBanner = document.getElementById('gun-phase-banner');
+  const gunPhaseText = document.getElementById('gun-phase-text');
+  const btnBlastNow = document.getElementById('btn-blast-now');
   const btnSwapBag = document.getElementById('btn-swap-bag');
   const btnMusic = document.getElementById('btn-music');
   const resStamp = document.getElementById('res-stamp');
@@ -184,8 +187,15 @@
       maxCharge: 5,
       ready: false,
       active: false,
+      phase: 'idle', // 'idle' | 'prep' | 'blast'
       timer: 0,
-      zaps: 0
+      zaps: 0,
+      flippedCount: 0,
+      sweepChain: 0,
+      painting: false,
+      paintX: 0,
+      paintY: 0,
+      laserTrail: []
     },
     bag: {
       items: [],
@@ -290,53 +300,199 @@
   function updateScanGunUI() {
     if (state.screen !== 'playing') {
       btnScanGun.classList.add('hidden');
+      gunPhaseBanner.classList.add('hidden');
       return;
     }
     btnScanGun.classList.remove('hidden');
     btnScanGun.classList.toggle('selfcheckout-offset', state.mode === 'selfcheckout');
     btnScanGun.classList.toggle('ready', state.gun.ready && !state.gun.active);
     btnScanGun.classList.toggle('active', state.gun.active);
-    if (state.gun.active) {
-      gunBtnTitle.textContent = 'ZAP ACTIVE!';
-      gunBtnSub.textContent = `${state.gun.timer.toFixed(1)}s · TAP ITEMS!`;
+
+    if (state.gun.phase === 'prep') {
+      gunBtnTitle.textContent = 'FLIP PREP!';
+      gunBtnSub.textContent = `${state.gun.timer.toFixed(1)}s · [G] BLAST`;
+      gunPhaseBanner.classList.remove('hidden', 'blast');
+      btnBlastNow.classList.remove('hidden');
+      gunPhaseText.textContent = `🔄 PHASE 1: TAP/SWIPE ITEMS BARCODE-UP! (${state.gun.timer.toFixed(1)}s)`;
+    } else if (state.gun.phase === 'blast') {
+      gunBtnTitle.textContent = 'LASER SWEEP!';
+      gunBtnSub.textContent = `${state.gun.timer.toFixed(1)}s · PAINT BEAM!`;
+      gunPhaseBanner.classList.remove('hidden');
+      gunPhaseBanner.classList.add('blast');
+      btnBlastNow.classList.add('hidden');
+      gunPhaseText.textContent = `🔫 PHASE 2: HOLD & PAINT BEAM OVER BARCODES! (${state.gun.timer.toFixed(1)}s)`;
     } else if (state.gun.ready) {
       gunBtnTitle.textContent = 'ZAP GUN [G]';
-      gunBtnSub.textContent = 'TAP TO ACTIVATE!';
+      gunBtnSub.textContent = 'TAP TO PREP & BLAST!';
+      gunPhaseBanner.classList.add('hidden');
     } else {
       gunBtnTitle.textContent = 'SCAN GUN';
       gunBtnSub.textContent = `${state.gun.charge}/${state.gun.maxCharge} CHARGE`;
+      gunPhaseBanner.classList.add('hidden');
     }
   }
 
   function activateScanGun() {
-    if (!state.gun.ready || state.gun.active || state.screen !== 'playing') return;
+    if (state.screen !== 'playing') return;
+    if (state.sc.scaleAlertActive || state.sc.attendantPending || state.sc.awaitingPay) return;
+    // Pressing G or clicking Scan Gun during Phase 1 immediately fires Phase 2!
+    if (state.gun.phase === 'prep') {
+      startBlastPhase();
+      return;
+    }
+    if (!state.gun.ready || state.gun.active) return;
+
     state.gun.ready = false;
     state.gun.active = true;
-    state.gun.timer = 6.5;
+    state.gun.phase = 'prep';
+    state.gun.timer = 4.5;
     state.gun.charge = 0;
+    state.gun.flippedCount = 0;
+    state.gun.sweepChain = 0;
+    state.gun.painting = false;
+    state.gun.laserTrail = [];
+
     Audio.playTurboStart();
-    state.shake = 6;
-    spawnShockwave(zones.scanCenter.x, zones.scanCenter.y, '#38bdf8', 160);
-    addPopup('🔫 ZAP GUN ACTIVE! TAP ITEMS!', zones.scanCenter.x, zones.scanCenter.y - 100, '#38bdf8', 20);
-    setShopperReaction('hype', 'WHOA! A LASER ZAPPER?!', 2.8);
+    state.shake = 5;
+    spawnShockwave(zones.scanCenter.x, zones.scanCenter.y, '#38bdf8', 150);
+    addPopup('🔄 PHASE 1: FLIP BARCODES UP!', zones.scanCenter.x, zones.scanCenter.y - 104, '#38bdf8', 19);
+    setShopperReaction('hype', 'Flip those barcodes up!!', 2.6);
     if (state.mode === 'selfcheckout') {
-      setKioskPrompt('🔫 HANDHELD SCANNER ACTIVE — TAP ITEMS IN CART!', false);
+      setKioskPrompt('🔄 PHASE 1: TAP/SWIPE CART ITEMS BARCODE-UP!', false);
     }
     updateScanGunUI();
+  }
+
+  function flipItemForGun(item) {
+    if (!item || item.category === 'divider' || item.scanned) return false;
+    const now = performance.now();
+    if (now - (item.lastFlipTouch || 0) < 260) return false;
+    if (item.crinkled) {
+      item.crinkled = false;
+      item.lastFlipTouch = now;
+      Audio.playSmooth();
+      spawnParticles(item.x, item.y, '#f472b6', 10, 140);
+      addPopup('✨ SMOOTHED! FLIP AGAIN!', item.x, item.y - 34, '#f472b6', 14);
+      return true;
+    }
+    if (item.flipTargetQuat || R3D.isBarcodeUpForGun(item)) return false;
+    item.lastFlipTouch = now;
+
+    if (item.category === 'produce') {
+      item.stagedForGun = true;
+    } else {
+      item.flipTargetQuat = R3D.computeFaceUpQuat(item);
+      item.flipT = 0;
+    }
+    state.gun.flippedCount++;
+    Audio.playFlipItem();
+    if (state.mode === 'selfcheckout') jostleCartAround(item.x, item.y);
+    spawnParticles(item.x, item.y, '#22e58b', 10, 145);
+    addPopup(item.category === 'produce' ? '⚖️ STAGED ✓' : '↻ BARCODE UP ✓', item.x, item.y - 34, '#34f5a0', 14);
+
+    // If EVERY visible non-divider item is now aligned/staged, fast-track to Phase 2!
+    const allItems = [...state.beltItems, ...(state.activeItem ? [state.activeItem] : [])].filter(
+      (it) => it.category !== 'divider' && !it.scanned
+    );
+    const allReady = allItems.length > 0 && allItems.every((it) => R3D.isBarcodeUpForGun(it) || Boolean(it.flipTargetQuat));
+    if (allReady && state.gun.timer > 0.35) {
+      state.gun.timer = 0.35;
+    }
+    return true;
+  }
+
+  function startBlastPhase() {
+    if (state.gun.phase !== 'prep') return;
+    // Snap any mid-flip animations cleanly to their final face-up orientation
+    for (const it of [...state.beltItems, ...(state.activeItem ? [state.activeItem] : [])]) {
+      if (it.flipTargetQuat) {
+        it.quat = it.flipTargetQuat;
+        it.flipTargetQuat = null;
+      }
+    }
+    state.gun.phase = 'blast';
+    state.gun.timer = 4.8;
+    state.gun.sweepChain = 0;
+    state.gun.painting = false;
+    state.gun.laserTrail = [];
+
+    Audio.playBlastPhase();
+    state.shake = 7;
+    spawnShockwave(zones.scanCenter.x, zones.scanCenter.y, '#ff4757', 175);
+    addPopup('🔫 PHASE 2: PAINT THE LASER BEAM!', zones.scanCenter.x, zones.scanCenter.y - 104, '#ff4757', 20);
+    setShopperReaction('hype', 'BLAST THOSE BARCODES!! ⚡', 2.8);
+    if (state.mode === 'selfcheckout') {
+      setKioskPrompt('🔫 PHASE 2: HOLD & PAINT LASER ACROSS BARCODES!', false);
+    }
+    updateScanGunUI();
+  }
+
+  function endScanGun(showCooldownPopup = true) {
+    state.gun.active = false;
+    state.gun.phase = 'idle';
+    state.gun.timer = 0;
+    state.gun.painting = false;
+    state.gun.sweepChain = 0;
+    state.gun.laserTrail = [];
+    if (showCooldownPopup) {
+      addPopup('SCAN GUN COOLED DOWN', zones.scanCenter.x, zones.scanCenter.y - 90, '#94a3b8', 14);
+    }
+    updateScanGunUI();
+  }
+
+  function sweepLaserAt(x, y) {
+    if (state.gun.phase !== 'blast') return;
+    const now = performance.now();
+
+    // Check active item on scanner first
+    if (state.activeItem && !state.activeItem.scanned && Math.hypot(x - state.activeItem.x, y - state.activeItem.y) < 88) {
+      if (R3D.isBarcodeUpForGun(state.activeItem)) {
+        zapItemWithGun(state.activeItem, 'active');
+      } else if (now - (state.activeItem.lastDryBuzz || 0) > 650) {
+        state.activeItem.lastDryBuzz = now;
+        Audio.playDryClick();
+        addPopup('✕ NOT FLIPPED!', state.activeItem.x, state.activeItem.y - 44, '#ffb830', 14);
+      }
+      return;
+    }
+
+    // Check cart / belt items
+    const hitR = state.mode === 'selfcheckout' ? Math.max(48, getCartItemScale() * 1.05) : 58;
+    for (let i = state.beltItems.length - 1; i >= 0; i--) {
+      const it = state.beltItems[i];
+      if (Math.hypot(x - it.x, y - it.y) < hitR) {
+        if (it.category === 'divider') {
+          state.beltItems.splice(i, 1);
+          clearDividerBar(it);
+          refillBelt();
+          return;
+        }
+        if (R3D.isBarcodeUpForGun(it)) {
+          zapItemWithGun(it, 'belt');
+        } else if (now - (it.lastDryBuzz || 0) > 650) {
+          it.lastDryBuzz = now;
+          Audio.playDryClick();
+          addPopup('✕ NOT FLIPPED!', it.x, it.y - 34, '#ffb830', 13);
+        }
+        return;
+      }
+    }
   }
 
   function zapItemWithGun(item, sourceList = 'belt') {
     if (!item || item.category === 'divider') return;
     const gunX = zones.scan.x + zones.scan.w - 70;
     const gunY = zones.scan.y + 32;
-    state.zapBeams.push({ x1: gunX, y1: gunY, x2: item.x, y2: item.y, life: 0.22, maxLife: 0.22 });
+    state.zapBeams.push({ x1: gunX, y1: gunY, x2: item.x, y2: item.y, life: 0.24, maxLife: 0.24 });
 
-    Audio.playZapGun();
-    state.hitstopTimer = 0.032;
+    state.gun.sweepChain++;
+    const chain = state.gun.sweepChain;
+    Audio.playZapGun(chain - 1);
+    state.hitstopTimer = 0.026;
     state.scanFlash = 1;
     state.gun.zaps++;
-    spawnShockwave(item.x, item.y, '#ff4757', 82);
-    spawnParticles(item.x, item.y, '#38bdf8', 16, 220);
+    spawnShockwave(item.x, item.y, chain >= 3 ? '#fde047' : '#ff4757', 86);
+    spawnParticles(item.x, item.y, chain >= 3 ? '#fde047' : '#38bdf8', 16, 220);
 
     if (sourceList === 'belt') {
       const idx = state.beltItems.indexOf(item);
@@ -358,15 +514,27 @@
       updateKioskReadouts();
     }
 
-    // Award streak & score directly, then launch softly into bag!
+    // Award escalating Sweep Chain Bonus + Streak!
     state.streak++;
     state.maxStreak = Math.max(state.maxStreak, state.streak);
     state.multiplier = getMultiplierForStreak(state.streak);
     state.comboMax = getComboWindowForStreak(state.streak);
     state.comboTimer = state.comboMax;
-    const pts = Math.round(item.basePoints * 1.25 * state.multiplier * (state.turboActive ? 2 : 1));
+
+    const chainBonuses = [0, 75, 150, 250, 400];
+    const chainBonus = chainBonuses[Math.min(chainBonuses.length - 1, chain - 1)];
+    const pts = Math.round((item.basePoints * 1.25 + chainBonus) * state.multiplier * (state.turboActive ? 2 : 1));
     state.score += pts;
-    addPopup(`🔫 ZAP! +${pts}`, item.x, item.y - 36, '#38bdf8', 18);
+
+    if (chain === 4) {
+      state.score += 500;
+      spawnShockwave(item.x, item.y, '#38bdf8', 170);
+      setShopperReaction('hype', 'COSTCO BULK BLITZ!! ⚡', 3.0);
+      addPopup(`⚡ BULK BLITZ! +${pts + 500}`, item.x, item.y - 44, '#fde047', 21);
+    } else {
+      const prefix = chain >= 2 ? `🔫 ${chain}× SWEEP!` : '🔫 ZAP!';
+      addPopup(`${prefix} +${pts}`, item.x, item.y - 36, chain >= 2 ? '#fde047' : '#38bdf8', 18);
+    }
 
     launchItemToBag(item, 240, true);
   }
@@ -577,7 +745,21 @@
     state.driveBys = 0;
     state.shockwaves = [];
     state.zapBeams = [];
-    state.gun = { charge: 0, maxCharge: 5, ready: false, active: false, timer: 0, zaps: 0 };
+    state.gun = {
+      charge: 0,
+      maxCharge: 5,
+      ready: false,
+      active: false,
+      phase: 'idle',
+      timer: 0,
+      zaps: 0,
+      flippedCount: 0,
+      sweepChain: 0,
+      painting: false,
+      paintX: 0,
+      paintY: 0,
+      laserTrail: []
+    };
     state.bag = { items: [], capacity: 4, hasFragile: false, hasHeavy: false, full: false, packedCount: 0, proBags: 0, squishCount: 0 };
     assignShopper();
     state.sc = {
@@ -610,6 +792,7 @@
     kioskPayPanel.classList.add('hidden');
     btnSwapBag.classList.add('hidden');
     btnScanGun.classList.add('hidden');
+    gunPhaseBanner.classList.add('hidden');
   }
 
   function setKioskPrompt(text, isAlert = false) {
@@ -1368,28 +1551,21 @@
       return;
     }
 
-    // 0b. HANDHELD SCAN GUN ACTIVE: 1-tap ANY item in cart, belt, or scanner to ZAP IT!
-    if (state.gun.active) {
-      if (state.activeItem && Math.hypot(pos.x - state.activeItem.x, pos.y - state.activeItem.y) < 88) {
-        zapItemWithGun(state.activeItem, 'active');
-        p.down = false;
-        return;
-      }
-      const hitR = state.mode === 'selfcheckout' ? Math.max(52, getCartItemScale() * 1.15) : 64;
-      for (let i = state.beltItems.length - 1; i >= 0; i--) {
-        const it = state.beltItems[i];
-        if (Math.hypot(pos.x - it.x, pos.y - it.y) < hitR) {
-          if (it.category === 'divider') {
-            state.beltItems.splice(i, 1);
-            clearDividerBar(it);
-            refillBelt();
-          } else {
-            zapItemWithGun(it, 'belt');
-          }
-          p.down = false;
-          return;
-        }
-      }
+    // 0b. TWO-PHASE HANDHELD SCAN GUN INTERACTIONS
+    if (state.gun.phase === 'prep') {
+      p.mode = 'gun-prep';
+      tryFlipAt(pos.x, pos.y);
+      return;
+    }
+    if (state.gun.phase === 'blast') {
+      p.mode = 'gun-paint';
+      state.gun.painting = true;
+      state.gun.sweepChain = 0;
+      state.gun.paintX = pos.x;
+      state.gun.paintY = pos.y;
+      state.gun.laserTrail.push({ x: pos.x, y: pos.y, life: 0.28, maxLife: 0.28 });
+      sweepLaserAt(pos.x, pos.y);
+      return;
     }
 
     // 1. Check belt / shopping cart items (in self-checkout, top-of-pile first!)
@@ -1456,6 +1632,25 @@
     p.samples.push({ x: pos.x, y: pos.y, t: now });
     if (p.samples.length > 8) p.samples.shift();
 
+    if (p.mode === 'gun-prep') {
+      tryFlipAt(pos.x, pos.y);
+      return;
+    }
+    if (p.mode === 'gun-paint' && state.gun.phase === 'blast') {
+      // Interpolate along fast swipes so painting the laser beam NEVER skips an aligned barcode!
+      const dist = Math.hypot(dx, dy);
+      const steps = Math.max(1, Math.min(8, Math.ceil(dist / 16)));
+      for (let s = 1; s <= steps; s++) {
+        const ix = p.lastX + (dx * s) / steps;
+        const iy = p.lastY + (dy * s) / steps;
+        state.gun.laserTrail.push({ x: ix, y: iy, life: 0.28, maxLife: 0.28 });
+        sweepLaserAt(ix, iy);
+      }
+      state.gun.paintX = pos.x;
+      state.gun.paintY = pos.y;
+      return;
+    }
+
     if (p.mode === 'grab-belt' || p.mode === 'drag-divider') {
       p.item.x = pos.x;
       p.item.y = pos.y;
@@ -1516,10 +1711,39 @@
     }
   });
 
+  function tryFlipAt(x, y) {
+    if (state.gun.phase !== 'prep') return;
+    if (state.activeItem && Math.hypot(x - state.activeItem.x, y - state.activeItem.y) < 88) {
+      flipItemForGun(state.activeItem);
+      return;
+    }
+    const hitR = state.mode === 'selfcheckout' ? Math.max(48, getCartItemScale() * 1.05) : 58;
+    for (let i = state.beltItems.length - 1; i >= 0; i--) {
+      const it = state.beltItems[i];
+      if (Math.hypot(x - it.x, y - it.y) < hitR) {
+        flipItemForGun(it);
+        return;
+      }
+    }
+  }
+
   function onPointerUp() {
     const p = state.pointer;
     if (!p.down) return;
     p.down = false;
+
+    if (p.mode === 'gun-paint') {
+      state.gun.painting = false;
+      state.gun.sweepChain = 0;
+      p.mode = null;
+      p.item = null;
+      return;
+    }
+    if (p.mode === 'gun-prep') {
+      p.mode = null;
+      p.item = null;
+      return;
+    }
 
     const speed = computeReleaseSpeed();
     const dxTotal = p.x - p.startX;
@@ -1605,8 +1829,13 @@
     if (state.screen !== 'playing') return;
 
     // Scan Gun & Bag Swap quick hotkeys
-    if (e.code === 'KeyG' && state.gun.ready && !state.gun.active) {
+    if (e.code === 'KeyG' && (state.gun.ready || state.gun.phase === 'prep')) {
       activateScanGun();
+      return;
+    }
+    if (e.code === 'Space' && state.gun.phase === 'prep') {
+      e.preventDefault();
+      startBlastPhase();
       return;
     }
     if (e.code === 'KeyB' && state.bag.full) {
@@ -1707,15 +1936,34 @@
     const musicLvl = state.turboActive || state.gun.active ? 3 : (state.multiplier >= 4 ? 2 : (state.multiplier >= 2 ? 1 : 0));
     Audio.setMusicIntensity(musicLvl);
 
-    // Handheld Scan Gun countdown
+    // Two-Phase Handheld Scan Gun countdown (Phase 1: Prep -> Phase 2: Blast!)
     if (state.gun.active) {
       state.gun.timer -= dt;
-      if (state.gun.timer <= 0) {
-        state.gun.active = false;
-        state.gun.timer = 0;
-        addPopup('SCAN GUN COOLED DOWN', zones.scanCenter.x, zones.scanCenter.y - 90, '#94a3b8', 14);
+      if (state.gun.phase === 'prep' && state.gun.timer <= 0) {
+        startBlastPhase();
+      } else if (state.gun.phase === 'blast' && state.gun.timer <= 0) {
+        endScanGun(true);
+      } else {
+        updateScanGunUI();
       }
-      updateScanGunUI();
+    }
+
+    // Decay painted laser trail points
+    for (let i = state.gun.laserTrail.length - 1; i >= 0; i--) {
+      state.gun.laserTrail[i].life -= dt;
+      if (state.gun.laserTrail[i].life <= 0) state.gun.laserTrail.splice(i, 1);
+    }
+
+    // Animate 3D barcode-up flip transitions smoothly right inside cart/belt/scanner!
+    for (const it of [...state.beltItems, ...(state.activeItem ? [state.activeItem] : [])]) {
+      if (it.flipTargetQuat) {
+        it.flipT = Math.min(1, (it.flipT || 0) + dt / 0.14);
+        it.quat = R3D.quatNlerp(it.quat, it.flipTargetQuat, Math.min(1, dt * 22));
+        if (it.flipT >= 1) {
+          it.quat = it.flipTargetQuat;
+          it.flipTargetQuat = null;
+        }
+      }
     }
 
     // Live Conveyor Pile-Up Pressure (in conveyor belt modes!)
@@ -2001,7 +2249,7 @@
     drawDividerTray();
     drawShopperPortrait();
 
-    // Draw items on conveyor belt OR piled inside shopping cart
+    // Draw items on conveyor belt OR piled inside shopping cart (with Barcode-Up visual shimmer!)
     if (state.mode === 'selfcheckout') {
       const cartItemScale = getCartItemScale();
       for (let i = 0; i < state.beltItems.length; i++) {
@@ -2009,6 +2257,7 @@
         if (state.pointer.down && state.pointer.item === it) continue;
         R3D.drawItem3D(ctx, it, it.x, it.y, cartItemScale, {
           showBadges: i >= state.beltItems.length - 3,
+          showBarcodeShimmer: true,
           noShadow: true
         });
       }
@@ -2016,7 +2265,10 @@
       for (let i = state.beltItems.length - 1; i >= 0; i--) {
         const it = state.beltItems[i];
         if (state.pointer.down && state.pointer.item === it) continue;
-        R3D.drawItem3D(ctx, it, it.x, it.y, isPortrait ? 30 : 38, { showBadges: true });
+        R3D.drawItem3D(ctx, it, it.x, it.y, isPortrait ? 30 : 38, {
+          showBadges: true,
+          showBarcodeShimmer: true
+        });
       }
     }
 
@@ -2089,16 +2341,97 @@
       ctx.restore();
     }
 
-    // Active Scan Gun cursor crosshair glow when gun mode is active!
+    // Two-Phase Scan Gun overlays (Phase 1: Flip Reticles · Phase 2: Target Locks + Painted Laser Beam!)
     if (state.gun.active) {
+      const targets = [...state.beltItems, ...(state.activeItem && !state.activeItem.scanned ? [state.activeItem] : [])];
       ctx.save();
-      ctx.strokeStyle = '#ff4757';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      for (const it of state.beltItems) {
+      for (const it of targets) {
         if (it.category === 'divider') continue;
+        const ready = R3D.isBarcodeUpForGun(it);
+        const rPulse = (state.mode === 'selfcheckout' ? 30 : 28) + Math.sin(state.elapsed * 14) * 3;
+        if (state.gun.phase === 'prep') {
+          if (!ready) {
+            ctx.strokeStyle = '#ffb830';
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, rPulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            R3D.drawPill(ctx, it.x, it.y + rPulse + 9, it.crinkled ? '✨ RUB' : '↻ FLIP', '#ffb830', '#1c1102');
+          } else {
+            R3D.drawPill(ctx, it.x, it.y + rPulse + 9, 'UP ✓', '#22e58b', '#052014');
+          }
+        } else if (state.gun.phase === 'blast') {
+          if (ready) {
+            ctx.strokeStyle = '#ff4757';
+            ctx.lineWidth = 2.8;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, rPulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            R3D.drawPill(ctx, it.x, it.y + rPulse + 9, '🎯 ZAP!', '#ff4757', '#ffffff');
+          } else {
+            ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, rPulse * 0.78, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Painted glowing laser ribbon trail across the cart/belt!
+      const trail = state.gun.laserTrail;
+      if (trail.length > 1) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 1; i < trail.length; i++) {
+          const a = trail[i - 1];
+          const b = trail[i];
+          const alpha = Math.max(0, b.life / b.maxLife);
+          ctx.strokeStyle = `rgba(255, 59, 78, ${alpha * 0.85})`;
+          ctx.lineWidth = 12 * alpha;
+          ctx.shadowColor = '#ff3b4e';
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.9})`;
+          ctx.lineWidth = 3.2 * alpha;
+          ctx.stroke();
+        }
+      }
+
+      // Live volumetric beam from handheld gun dock straight to pointer tip while painting!
+      if (state.gun.phase === 'blast' && state.gun.painting) {
+        const gx = zones.scan.x + zones.scan.w - 70;
+        const gy = zones.scan.y + 32;
+        ctx.strokeStyle = 'rgba(255, 59, 78, 0.92)';
+        ctx.lineWidth = 6;
+        ctx.shadowColor = '#ff3b4e';
+        ctx.shadowBlur = 20;
         ctx.beginPath();
-        ctx.arc(it.x, it.y, 28 + Math.sin(state.elapsed * 14) * 3, 0, Math.PI * 2);
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(state.gun.paintX, state.gun.paintY);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Blazing laser tip reticle
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(state.gun.paintX, state.gun.paintY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ff3b4e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(state.gun.paintX, state.gun.paintY, 14, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
@@ -2844,6 +3177,7 @@
   btnWaveClerk.addEventListener('click', handleWaveClerk);
   btnTapPay.addEventListener('click', completeTapToPay);
   btnScanGun.addEventListener('click', activateScanGun);
+  btnBlastNow.addEventListener('click', startBlastPhase);
   btnSwapBag.addEventListener('click', () => swapFullBag(false));
 
   document.getElementById('btn-menu').addEventListener('click', () => {

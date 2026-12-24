@@ -337,10 +337,31 @@
       this._tone(2093, 0.14, 'sine', 0.09, 0.08);
     }
 
-    playZapGun() {
-      // Pew-BEEP handheld laser gun zap!
-      this._tone(1680, 0.075, 'sawtooth', 0.08, 0, 520);
-      this._tone(1396.9, 0.08, 'sine', 0.11, 0.045);
+    playZapGun(chain = 0) {
+      // Ascending musical pentatonic laser pew-BEEP cascade!
+      const idx = Math.min(chain, PENTATONIC.length - 1);
+      const note = PENTATONIC[idx] * 2;
+      this._tone(1680 + chain * 90, 0.065, 'sawtooth', 0.075, 0, 560);
+      this._tone(note, 0.095, 'sine', 0.13, 0.035);
+      this._tone(note * 1.5, 0.08, 'triangle', 0.065, 0.05);
+    }
+
+    playFlipItem() {
+      // Snappy tactile 3D package flip thunk + upward chime
+      this._noise(0.055, 0.09, 2200, 'bandpass');
+      this._tone(340, 0.06, 'triangle', 0.1, 0, 680);
+    }
+
+    playBlastPhase() {
+      // Dramatic laser arming chord when switching from Phase 1 (Flip) -> Phase 2 (Paint Blast!)
+      [523.25, 659.25, 987.77, 1318.51].forEach((f, i) => {
+        this._tone(f, 0.14, 'sawtooth', 0.065, i * 0.04);
+      });
+    }
+
+    playDryClick() {
+      // Subtle dry buzz when laser sweeps across an unflipped item
+      this._tone(165, 0.065, 'square', 0.055, 0, 120);
     }
 
     playGunReady() {

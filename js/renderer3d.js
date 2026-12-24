@@ -78,6 +78,41 @@
     return { worldNormal: worldN, angleDeg, dot: d };
   }
 
+  function isBarcodeUpForGun(item) {
+    if (!item || item.category === 'divider') return false;
+    if (item.category === 'produce') return Boolean(item.stagedForGun);
+    if (item.crinkled) return false;
+    return getBarcodeAlignment(item).angleDeg <= 44;
+  }
+
+  function computeFaceUpQuat(item) {
+    const localN = getLocalBarcodeNormal(item);
+    // Keep back-facing boxes & cylinders upright by rotating around Y by PI + slight tilt toward laser
+    if (localN[2] < -0.9) {
+      const qY = quatFromAxisAngle([0, 1, 0], Math.PI);
+      const qTilt = quatFromAxisAngle([1, 0, 0], -0.18);
+      return quatNormalize(quatMul(qTilt, qY));
+    }
+    // Shortest-arc quaternion from localN to TARGET_NORMAL
+    const ax = localN[1] * TARGET_NORMAL[2] - localN[2] * TARGET_NORMAL[1];
+    const ay = localN[2] * TARGET_NORMAL[0] - localN[0] * TARGET_NORMAL[2];
+    const az = localN[0] * TARGET_NORMAL[1] - localN[1] * TARGET_NORMAL[0];
+    const d = dot3(localN, TARGET_NORMAL);
+    if (d > 0.999) return [1, 0, 0, 0];
+    return quatNormalize([1 + d, ax, ay, az]);
+  }
+
+  function quatNlerp(a, b, t) {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    const sign = dot < 0 ? -1 : 1;
+    return quatNormalize([
+      a[0] + (b[0] * sign - a[0]) * t,
+      a[1] + (b[1] * sign - a[1]) * t,
+      a[2] + (b[2] * sign - a[2]) * t,
+      a[3] + (b[3] * sign - a[3]) * t
+    ]);
+  }
+
   function initItemOrientation(item, rng = Math.random) {
     if (item.category === 'produce') {
       item.quat = [1, 0, 0, 0];
@@ -935,6 +970,37 @@
       drawBoxItem(ctx, item, cx, cy, scale, opts);
     }
 
+    // Barcode-Up Visual Shimmer (pulsing cyan/green glint when item is aligned & ready for Scan Gun or Drive-By!)
+    if (opts.showBarcodeShimmer && !item.scanned && isBarcodeUpForGun(item)) {
+      const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.011 + (item.wobblePhase || 0));
+      const rGlow = scale * 0.92;
+      ctx.save();
+      ctx.strokeStyle = `rgba(34, 229, 139, ${0.55 + pulse * 0.4})`;
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = '#22e58b';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rGlow, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Tiny sparkling glint star on top-right corner
+      const gx = cx + rGlow * 0.68;
+      const gy = cy - rGlow * 0.68;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const rad = i % 2 === 0 ? 7.5 * (0.8 + pulse * 0.35) : 2.5;
+        const sx = gx + Math.cos(a) * rad;
+        const sy = gy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Obstacle / status micro-badges floating neatly on item
     if (opts.showBadges) {
       const badgeY = cy - scale * 1.05;
@@ -989,7 +1055,10 @@
     quatMul,
     quatFromAxisAngle,
     quatRotateVec,
+    quatNlerp,
     getBarcodeAlignment,
+    isBarcodeUpForGun,
+    computeFaceUpQuat,
     initItemOrientation,
     rotateItemByDrag,
     drawItem3D,
