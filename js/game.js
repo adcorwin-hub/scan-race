@@ -101,6 +101,32 @@
     }
     zones.scanCenter = { x: zones.scan.x + zones.scan.w * 0.5, y: zones.scan.y + zones.scan.h * 0.52 };
     zones.bagCenter = { x: zones.bag.x + zones.bag.w * 0.5, y: zones.bag.y + zones.bag.h * 0.54 };
+
+    // Realistic compact shopping cart dimensions centered inside the left/top cart bay
+    if (isPortrait) {
+      const cartH = Math.min(zones.belt.h - 24, 158);
+      const cartW = Math.min(zones.belt.w - 24, Math.round(cartH * 1.72));
+      zones.cartRect = {
+        x: Math.round(zones.belt.x + (zones.belt.w - cartW) * 0.5),
+        y: Math.round(zones.belt.y + (zones.belt.h - cartH) * 0.5 + 8),
+        w: cartW,
+        h: cartH
+      };
+    } else {
+      const cartW = Math.min(zones.belt.w - 28, 246);
+      const cartH = Math.min(zones.belt.h - 56, Math.round(cartW * 1.52));
+      zones.cartRect = {
+        x: Math.round(zones.belt.x + (zones.belt.w - cartW) * 0.5),
+        y: Math.round(zones.belt.y + (zones.belt.h - cartH) * 0.5 + 10),
+        w: cartW,
+        h: cartH
+      };
+    }
+  }
+
+  function getCartItemScale() {
+    const c = zones.cartRect || zones.belt;
+    return Math.round(Math.min(c.w, c.h) * (isPortrait ? 0.24 : 0.235));
   }
 
   // Game state
@@ -376,14 +402,16 @@
   }
 
   function getCartItemPos(item) {
-    const b = zones.belt;
-    const padX = isPortrait ? 24 : 34;
-    const padTop = isPortrait ? 40 : 48;
-    const padBot = 24;
-    const innerX = b.x + (isPortrait ? padX : 34);
-    const innerW = Math.max(80, b.w - (isPortrait ? padX * 2 : 52));
-    const innerY = b.y + padTop;
-    const innerH = Math.max(70, b.h - padTop - padBot);
+    const c = zones.cartRect || zones.belt;
+    // Keep groceries cozily nestled inside the wire-mesh basket walls
+    const padLeft = isPortrait ? 34 : 30;
+    const padRight = isPortrait ? 28 : 30;
+    const padTop = isPortrait ? 28 : 30;
+    const padBot = isPortrait ? 28 : 42; // extra room for red handle/child-seat edge at bottom
+    const innerX = c.x + padLeft;
+    const innerW = Math.max(60, c.w - padLeft - padRight);
+    const innerY = c.y + padTop;
+    const innerH = Math.max(55, c.h - padTop - padBot);
     return {
       x: innerX + (item.cartNormX ?? 0.5) * innerW + (item.cartJostleX || 0),
       y: innerY + (item.cartNormY ?? 0.5) * innerH + (item.cartJostleY || 0)
@@ -976,10 +1004,11 @@
 
     // 1. Check belt / shopping cart items (in self-checkout, top-of-pile first!)
     if (state.mode === 'selfcheckout') {
+      const hitR = Math.max(46, getCartItemScale() * 1.02);
       for (let i = state.beltItems.length - 1; i >= 0; i--) {
         const it = state.beltItems[i];
         const d = Math.hypot(pos.x - it.x, pos.y - it.y);
-        if (d < 46) {
+        if (d < hitR) {
           p.item = it;
           p.mode = 'grab-belt';
           jostleCartAround(it.x, it.y);
@@ -1471,11 +1500,14 @@
 
     // Draw items on conveyor belt OR piled inside shopping cart
     if (state.mode === 'selfcheckout') {
-      const cartItemScale = isPortrait ? 24 : 30;
+      const cartItemScale = getCartItemScale();
       for (let i = 0; i < state.beltItems.length; i++) {
         const it = state.beltItems[i];
         if (state.pointer.down && state.pointer.item === it) continue;
-        R3D.drawItem3D(ctx, it, it.x, it.y, cartItemScale, { showBadges: i >= state.beltItems.length - 4 });
+        R3D.drawItem3D(ctx, it, it.x, it.y, cartItemScale, {
+          showBadges: i >= state.beltItems.length - 3,
+          noShadow: true
+        });
       }
     } else {
       for (let i = state.beltItems.length - 1; i >= 0; i--) {
@@ -1514,7 +1546,8 @@
 
     // Draw currently dragged belt/divider item on top
     if (state.pointer.down && (state.pointer.mode === 'grab-belt' || state.pointer.mode === 'drag-divider') && state.pointer.item) {
-      R3D.drawItem3D(ctx, state.pointer.item, state.pointer.item.x, state.pointer.item.y, 48, { showBadges: true });
+      const dragScale = state.mode === 'selfcheckout' ? Math.max(54, getCartItemScale() * 1.08) : 48;
+      R3D.drawItem3D(ctx, state.pointer.item, state.pointer.item.x, state.pointer.item.y, dragScale, { showBadges: true });
     }
 
     // Flying items entering bag
@@ -1604,59 +1637,77 @@
   }
 
   function drawShoppingCartZone() {
-    const b = zones.belt;
+    const bay = zones.belt;
+    const c = zones.cartRect || bay;
     ctx.save();
-    // Subtle metallic rattle shake when pulling an item from the cart!
+
+    // Subtle store floor parking bay around the shopping cart
+    ctx.fillStyle = 'rgba(15, 23, 36, 0.55)';
+    R3D.roundRect(ctx, bay.x, bay.y, bay.w, bay.h, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cart status header neatly above the cart on the floor bay
+    const leftCount = state.beltItems.length;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '900 11px JetBrains Mono, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`🛒 YOUR CART (${leftCount})`, bay.x + 14, bay.y + 18);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 10px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(leftCount > 0 ? 'PICK ANY ITEM!' : 'EMPTY ✓', bay.x + bay.w - 14, bay.y + 18);
+
+    // Subtle metallic rattle shake on the cart itself when pulling an item out!
     if (state.sc.cartRattle > 0.02) {
       const rx = Math.sin(state.sc.cartRattle * 38) * state.sc.cartRattle * 4.5;
       const ry = Math.cos(state.sc.cartRattle * 31) * state.sc.cartRattle * 3.0;
       ctx.translate(rx, ry);
     }
 
-    // Shopping cart rubber caster wheel corners peeking out
-    ctx.fillStyle = '#0b1017';
+    // Soft cast shadow under rolling shopping cart
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    R3D.roundRect(ctx, c.x + 6, c.y + 10, c.w, c.h, 16);
+    ctx.fill();
+
+    // 4 rubber caster wheels peeking from cart corners
+    ctx.fillStyle = '#090d14';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.5;
     for (const [wx, wy] of [
-      [b.x + 8, b.y + 8],
-      [b.x + b.w - 8, b.y + 8],
-      [b.x + 8, b.y + b.h - 8],
-      [b.x + b.w - 8, b.y + b.h - 8]
+      [c.x + 10, c.y + 8],
+      [c.x + c.w - 10, c.y + 8],
+      [c.x + 10, c.y + c.h - 8],
+      [c.x + c.w - 10, c.y + c.h - 8]
     ]) {
       ctx.beginPath();
-      ctx.arc(wx, wy, 7, 0, Math.PI * 2);
+      ctx.arc(wx, wy, 6.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
-    // Bright red ergonomic cart push handle bar
-    ctx.fillStyle = '#dc2626';
-    if (isPortrait) {
-      R3D.roundRect(ctx, b.x + 18, b.y + 2, b.w - 36, 12, 6);
-      ctx.fill();
-      ctx.fillStyle = '#fca5a5';
-      ctx.fillRect(b.x + 30, b.y + 5, b.w - 60, 2);
-    } else {
-      R3D.roundRect(ctx, b.x + 2, b.y + 24, 14, b.h - 48, 7);
-      ctx.fill();
-      ctx.fillStyle = '#fca5a5';
-      ctx.fillRect(b.x + 6, b.y + 38, 2, b.h - 76);
-    }
+    // Metallic chrome basket bounds (leaving edge room for the ergonomic red push handle)
+    const bx = isPortrait ? c.x + 16 : c.x + 4;
+    const by = c.y + 4;
+    const bw = isPortrait ? c.w - 20 : c.w - 8;
+    const bh = isPortrait ? c.h - 8 : c.h - 20;
 
-    // Metallic chrome basket body
-    const bx = isPortrait ? b.x + 4 : b.x + 18;
-    const by = isPortrait ? b.y + 14 : b.y + 4;
-    const bw = isPortrait ? b.w - 8 : b.w - 22;
-    const bh = isPortrait ? b.h - 18 : b.h - 8;
-
-    ctx.fillStyle = '#141f2d';
+    // Basket dark base
+    ctx.fillStyle = '#142030';
     R3D.roundRect(ctx, bx, by, bw, bh, 14);
     ctx.fill();
 
-    // Wire-mesh basket lattice floor
+    // Fine wire-mesh basket lattice floor
     ctx.save();
-    R3D.roundRect(ctx, bx + 4, by + 4, bw - 8, bh - 8, 10);
+    R3D.roundRect(ctx, bx + 3, by + 3, bw - 6, bh - 6, 11);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 1.4;
-    const step = 20;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+    ctx.lineWidth = 1.25;
+    const step = 16;
     for (let x = bx; x < bx + bw; x += step) {
       ctx.beginPath();
       ctx.moveTo(x, by);
@@ -1669,33 +1720,50 @@
       ctx.lineTo(bx + bw, y);
       ctx.stroke();
     }
-    // Subtle dark basket inner depth gradient
+    // Inner basket depth shading
     const innerGrad = ctx.createRadialGradient(
-      bx + bw * 0.5, by + bh * 0.5, Math.min(bw, bh) * 0.1,
-      bx + bw * 0.5, by + bh * 0.5, Math.max(bw, bh) * 0.7
+      bx + bw * 0.5, by + bh * 0.5, Math.min(bw, bh) * 0.12,
+      bx + bw * 0.5, by + bh * 0.5, Math.max(bw, bh) * 0.72
     );
     innerGrad.addColorStop(0, 'rgba(15,23,42,0)');
-    innerGrad.addColorStop(1, 'rgba(5,10,18,0.55)');
+    innerGrad.addColorStop(1, 'rgba(5,10,18,0.58)');
     ctx.fillStyle = innerGrad;
     ctx.fillRect(bx, by, bw, bh);
+
+    // Folding child-seat wire rail near the push handle
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (isPortrait) {
+      ctx.moveTo(bx + 26, by + 4);
+      ctx.lineTo(bx + 26, by + bh - 4);
+    } else {
+      ctx.moveTo(bx + 4, by + bh - 28);
+      ctx.lineTo(bx + bw - 4, by + bh - 28);
+    }
+    ctx.stroke();
     ctx.restore();
 
-    // Heavy chrome basket rim
-    ctx.strokeStyle = '#94a3b8';
+    // Heavy brushed chrome basket rim
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 3.5;
     R3D.roundRect(ctx, bx, by, bw, bh, 14);
     ctx.stroke();
 
-    // Cart header pill
-    const leftCount = state.beltItems.length;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '900 11px JetBrains Mono, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`🛒 YOUR CART (${leftCount})`, bx + 12, by + 20);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '800 10px Inter, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(leftCount > 0 ? 'PICK ANY ITEM!' : 'EMPTY ✓', bx + bw - 12, by + 20);
+    // Bright red ergonomic cart push handle bar + end brackets
+    ctx.fillStyle = '#dc2626';
+    if (isPortrait) {
+      R3D.roundRect(ctx, c.x + 2, c.y + 14, 13, c.h - 28, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(c.x + 6, c.y + 24, 2, c.h - 48);
+    } else {
+      R3D.roundRect(ctx, c.x + 14, c.y + c.h - 14, c.w - 28, 13, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(c.x + 26, c.y + c.h - 10, c.w - 52, 2);
+    }
+
     ctx.restore();
   }
 
