@@ -63,6 +63,50 @@
         🧽 CLEANUP ON LANE 4!
       </div>
 
+      <!-- SELF CHECK-OUT KIOSK POS TICKER -->
+      <div id="kiosk-bar" class="kiosk-bar hidden">
+        <div class="kiosk-status">
+          <span id="kiosk-led" class="kiosk-led"></span>
+          <span id="kiosk-prompt" class="kiosk-prompt">PULL AN ITEM FROM YOUR CART TO BEGIN</span>
+        </div>
+        <div class="kiosk-readouts">
+          <span class="kiosk-chip">BAG <strong id="kiosk-weight">0.00 lb</strong></span>
+          <span class="kiosk-chip subtotal">SUBTOTAL <strong id="kiosk-subtotal">$0.00</strong></span>
+        </div>
+      </div>
+
+      <!-- SELF CHECK-OUT: OWN BAG ECO POP-BONUS -->
+      <button id="btn-own-bag" class="kiosk-action-pill eco hidden">
+        ♻️ USING OWN BAG? TAP FOR +150 &amp; +2.5s!
+      </button>
+
+      <!-- SELF CHECK-OUT: UNEXPECTED ITEM IN BAGGING AREA ALERT -->
+      <div id="kiosk-scale-alert" class="kiosk-event-card alert hidden">
+        <div class="kiosk-event-title">⚠️ UNEXPECTED ITEM IN BAGGING AREA!</div>
+        <div class="kiosk-event-sub">The finicky self-checkout scale is confused!</div>
+        <button id="btn-retare-scale" class="kiosk-event-btn">⚖️ RE-TARE SCALE (+100)</button>
+      </div>
+
+      <!-- SELF CHECK-OUT: ATTENDANT NEEDED BEACON -->
+      <div id="kiosk-attendant-alert" class="kiosk-event-card clerk hidden">
+        <div class="clerk-beacon" aria-hidden="true">🚨</div>
+        <div class="kiosk-event-title">ATTENDANT APPROVAL NEEDED!</div>
+        <div id="clerk-progress-text" class="kiosk-event-sub">Wave down the clerk! Tap 3 times (0/3)</div>
+        <button id="btn-wave-clerk" class="kiosk-event-btn clerk-btn">👋 WAVE CLERK OVER!</button>
+      </div>
+
+      <!-- SELF CHECK-OUT: CONTACTLESS TAP TO PAY FINALE -->
+      <div id="kiosk-pay-panel" class="kiosk-pay-panel hidden">
+        <div class="pay-badge">CART EMPTY · ALL ITEMS BAGGED</div>
+        <div class="pay-total-label">TOTAL DUE</div>
+        <div id="pay-total-amount" class="pay-total-amount">$0.00</div>
+        <button id="btn-tap-pay" class="pay-tap-btn">
+          <span class="pay-nfc">(( 💳 ))</span>
+          <span>TAP CARD TO PAY</span>
+        </button>
+        <div class="pay-hint">Tap button or press Space / Enter</div>
+      </div>
+
       <!-- EXPRESS PLU KEYPAD OVERLAY (APPEARS WHEN PRODUCE IS ON SCALE) -->
       <aside id="plu-panel" class="plu-panel hidden" aria-label="Produce PLU Keypad">
         <div class="plu-header">
@@ -145,6 +189,7 @@
 
         <div class="mode-tabs" role="tablist">
           <button class="mode-tab active" data-tab="express">⚡ Express Lane</button>
+          <button class="mode-tab" data-tab="selfcheckout">🛒 Self Check-Out</button>
           <button class="mode-tab" data-tab="rush">🔥 Rush Hour</button>
           <button class="mode-tab" data-tab="daily">📅 Daily Cart</button>
         </div>
@@ -152,6 +197,14 @@
         <!-- TAB: EXPRESS LANE STAGES -->
         <div id="tab-express" class="tab-panel active">
           <div id="express-stage-list" class="stage-grid"></div>
+        </div>
+
+        <!-- TAB: SELF CHECK-OUT -->
+        <div id="tab-selfcheckout" class="tab-panel">
+          <div class="selfcheckout-intro">
+            <strong>🛒 DIY Shopping Cart Mode:</strong> Pick items out of a jumbled cart in <em>any order</em>, spin barcodes to scan, survive flaky <strong>"Unexpected Item!"</strong> scale glitches &amp; clerk checks, then <strong>Tap to Pay</strong>!
+          </div>
+          <div id="selfcheckout-stage-list" class="stage-grid"></div>
         </div>
 
         <!-- TAB: RUSH HOUR -->

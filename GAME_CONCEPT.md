@@ -154,6 +154,16 @@ Curated, high-tension sprints with strict countdowns and 3-Star ratings:
 - Uses a deterministic date-seeded PRNG (`YYYY-MM-DD`) so every player worldwide faces the exact same **12-item Express Cart**, item order, and starting 3D barcode rotations.
 - Tracks personal best **Clear Time** and **Best Score** locally (ready for leaderboard API hookup).
 
+### 4. Self Check-Out Mode ("Shopper DIY")
+- Replaces the single-file conveyor belt with a **jumbled wire-mesh shopping cart** holding all trip items at once (`SC-1 Quick Basket`, `SC-2 Sunday Cart`, `SC-3 Holiday Mega-Cart`).
+- **Strategic Cart Picking:** Players pick items out of the pile in any order they want—e.g. chaining easy packaged boxes to build Turbo Lane before pulling out produce PLUs or fragile cakes.
+- **Self-Checkout Kiosk Quirks:**
+  - **Live POS Kiosk Ticker & Itemized Receipt** displaying subtotal and robotic prompts.
+  - **Flaky Bagging Scale ("UNEXPECTED ITEM IN BAGGING AREA!"):** Triggered if you drop an unscanned item in the bag or during periodic scale hiccups—slam the **RE-TARE SCALE** button to clear it for `+100`.
+  - **Flashing Clerk Light ("ATTENDANT NEEDED!"):** Special items (`Sparkling Cider 4-Pk`, `Manager Clearance Box`) trigger a flashing red/blue lane beacon—rapidly tap/wave 3× to get clerk approval (`+150`).
+  - **Bring Your Own Bag Pop-Bonus:** Quick-tap eco bonus (`+150 pts`, `+2.5s`) at trip start.
+  - **Contactless "TAP TO PAY!" Finale:** Once the cart is empty, tap the glowing card terminal to finalize the order and collect your time bonus.
+
 ---
 
 ## 6. Audio, Visuals & Game Feel ("Juice")

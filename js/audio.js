@@ -146,6 +146,36 @@
         this._tone(f, 0.2, 'sawtooth', 0.08, i * 0.09);
       });
     }
+
+    // Self Check-Out specific SFX
+    playCartRattle() {
+      this._noise(0.08, 0.09, 2600, 'bandpass');
+      this._tone(420, 0.045, 'triangle', 0.06, 0, 560);
+      this._tone(680, 0.035, 'sine', 0.045, 0.025, 490);
+    }
+
+    playKioskAlert() {
+      // Iconic self-checkout robotic 3-tone alert
+      this._tone(880, 0.08, 'square', 0.065, 0);
+      this._tone(660, 0.08, 'square', 0.065, 0.09);
+      this._tone(880, 0.11, 'square', 0.065, 0.18);
+    }
+
+    playScaleTare() {
+      this._tone(587.33, 0.06, 'sine', 0.1, 0);
+      this._tone(880, 0.09, 'sine', 0.11, 0.06);
+    }
+
+    playClerkTap(step = 1) {
+      this._tone(520 + step * 140, 0.06, 'triangle', 0.11);
+    }
+
+    playContactlessPay() {
+      // Crisp NFC contactless payment double-chime + receipt zip
+      this._tone(1046.5, 0.09, 'sine', 0.13, 0);
+      this._tone(1318.51, 0.14, 'sine', 0.14, 0.095);
+      this._noise(0.16, 0.11, 3000, 'bandpass', 0.22);
+    }
   }
 
   global.ScanAudio = new SoundEngine();

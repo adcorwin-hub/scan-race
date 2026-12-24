@@ -15,6 +15,21 @@
   const cleanupBanner = document.getElementById('cleanup-banner');
   const controlsHint = document.getElementById('controls-hint');
 
+  // Self Check-Out Kiosk DOM References
+  const kioskBar = document.getElementById('kiosk-bar');
+  const kioskPromptEl = document.getElementById('kiosk-prompt');
+  const kioskWeightEl = document.getElementById('kiosk-weight');
+  const kioskSubtotalEl = document.getElementById('kiosk-subtotal');
+  const btnOwnBag = document.getElementById('btn-own-bag');
+  const kioskScaleAlert = document.getElementById('kiosk-scale-alert');
+  const btnRetareScale = document.getElementById('btn-retare-scale');
+  const kioskAttendantAlert = document.getElementById('kiosk-attendant-alert');
+  const clerkProgressText = document.getElementById('clerk-progress-text');
+  const btnWaveClerk = document.getElementById('btn-wave-clerk');
+  const kioskPayPanel = document.getElementById('kiosk-pay-panel');
+  const payTotalAmount = document.getElementById('pay-total-amount');
+  const btnTapPay = document.getElementById('btn-tap-pay');
+
   const hudModeBadge = document.getElementById('hud-mode-badge');
   const hudStageName = document.getElementById('hud-stage-name');
   const hudTimer = document.getElementById('hud-timer');
@@ -31,9 +46,15 @@
   const STORAGE_KEY = 'scan_race_save_v1';
   function loadSave() {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || { express: {}, rush: { score: 0, wave: 0 }, daily: {} };
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+      return {
+        express: parsed.express || {},
+        selfcheckout: parsed.selfcheckout || {},
+        rush: parsed.rush || { score: 0, wave: 0 },
+        daily: parsed.daily || {}
+      };
     } catch {
-      return { express: {}, rush: { score: 0, wave: 0 }, daily: {} };
+      return { express: {}, selfcheckout: {}, rush: { score: 0, wave: 0 }, daily: {} };
     }
   }
   function persistSave(data) {
@@ -57,23 +78,25 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
     isPortrait = H > W * 1.08;
+    const topOffset = state.mode === 'selfcheckout' && state.screen === 'playing' ? 48 : 0;
     if (isPortrait) {
-      const beltH = Math.round(H * 0.25);
-      const bagH = Math.round(H * 0.23);
+      const usableH = H - topOffset;
+      const beltH = Math.round(usableH * (state.mode === 'selfcheckout' ? 0.30 : 0.25));
+      const bagH = Math.round(usableH * 0.22);
       zones = {
-        belt: { x: 10, y: 10, w: W - 20, h: beltH - 14 },
-        scan: { x: 10, y: beltH + 4, w: W - 20, h: H - beltH - bagH - 12 },
+        belt: { x: 10, y: topOffset + 8, w: W - 20, h: beltH - 12 },
+        scan: { x: 10, y: topOffset + beltH + 2, w: W - 20, h: usableH - beltH - bagH - 10 },
         bag: { x: 10, y: H - bagH + 2, w: W - 20, h: bagH - 12 },
-        dividerTray: { x: W - 128, y: 12, w: 116, h: 36 }
+        dividerTray: { x: W - 128, y: topOffset + 12, w: 116, h: 36 }
       };
     } else {
-      const beltW = Math.round(W * 0.27);
+      const beltW = Math.round(W * (state.mode === 'selfcheckout' ? 0.31 : 0.27));
       const bagW = Math.round(W * 0.25);
       zones = {
-        belt: { x: 12, y: 12, w: beltW - 14, h: H - 24 },
-        scan: { x: beltW + 6, y: 12, w: W - beltW - bagW - 12, h: H - 24 },
-        bag: { x: W - bagW + 2, y: 12, w: bagW - 14, h: H - 24 },
-        dividerTray: { x: beltW + 22, y: 18, w: 158, h: 40 }
+        belt: { x: 12, y: topOffset + 12, w: beltW - 14, h: H - topOffset - 24 },
+        scan: { x: beltW + 6, y: topOffset + 12, w: W - beltW - bagW - 12, h: H - topOffset - 24 },
+        bag: { x: W - bagW + 2, y: topOffset + 12, w: bagW - 14, h: H - topOffset - 24 },
+        dividerTray: { x: beltW + 22, y: topOffset + 18, w: 158, h: 40 }
       };
     }
     zones.scanCenter = { x: zones.scan.x + zones.scan.w * 0.5, y: zones.scan.y + zones.scan.h * 0.52 };
@@ -116,6 +139,21 @@
     bagBounce: 0,
     scanFlash: 0,
     couponCooldown: 9,
+    sc: {
+      subtotal: 0,
+      bagWeight: 0,
+      ownBagClaimed: false,
+      ownBagOffered: false,
+      ownBagTimer: 0,
+      scaleAlertActive: false,
+      scaleGlitchesLeft: 0,
+      itemsSinceGlitch: 0,
+      attendantPending: false,
+      clerkTaps: 0,
+      attendantItem: null,
+      awaitingPay: false,
+      cartRattle: 0
+    },
     keysDown: {},
     pointer: {
       down: false,
@@ -185,6 +223,29 @@
     enterPlayScreen();
   }
 
+  function startSelfCheckoutStage(stage) {
+    Audio.init();
+    resetCoreState();
+    state.mode = 'selfcheckout';
+    state.stage = stage;
+    state.timeLeft = stage.timeLimit;
+    state.beltItems = Items.buildSelfCheckoutCart(stage);
+    state.queue = [];
+    state.totalGoalItems = state.beltItems.length;
+    state.sc.scaleGlitchesLeft = stage.scaleGlitches || 1;
+    hudModeBadge.textContent = `SELF-CHECK ${stage.id}`;
+    hudStageName.textContent = stage.name;
+    hudProgressLabel.textContent = 'IN CART';
+    setKioskPrompt('PULL ANY ITEM FROM YOUR SHOPPING CART!', false);
+    enterPlayScreen();
+    // Place all cart items immediately at their basket coordinates
+    for (const it of state.beltItems) {
+      const pos = getCartItemPos(it);
+      it.x = pos.x;
+      it.y = pos.y;
+    }
+  }
+
   function startDailyChallenge() {
     Audio.init();
     resetCoreState();
@@ -239,9 +300,45 @@
     state.shake = 0;
     state.bagBounce = 0;
     state.scanFlash = 0;
+    state.sc = {
+      subtotal: 0,
+      bagWeight: 0,
+      ownBagClaimed: false,
+      ownBagOffered: false,
+      ownBagTimer: 0,
+      scaleAlertActive: false,
+      scaleGlitchesLeft: 0,
+      itemsSinceGlitch: 0,
+      attendantPending: false,
+      clerkTaps: 0,
+      attendantItem: null,
+      awaitingPay: false,
+      cartRattle: 0
+    };
     hidePluPanel();
+    hideAllKioskOverlays();
     turboBanner.classList.add('hidden');
     cleanupBanner.classList.add('hidden');
+  }
+
+  function hideAllKioskOverlays() {
+    kioskBar.classList.add('hidden');
+    kioskBar.classList.remove('alert');
+    btnOwnBag.classList.add('hidden');
+    kioskScaleAlert.classList.add('hidden');
+    kioskAttendantAlert.classList.add('hidden');
+    kioskPayPanel.classList.add('hidden');
+  }
+
+  function setKioskPrompt(text, isAlert = false) {
+    kioskPromptEl.textContent = text;
+    kioskBar.classList.toggle('alert', isAlert);
+  }
+
+  function updateKioskReadouts() {
+    if (state.mode !== 'selfcheckout') return;
+    kioskWeightEl.textContent = `${state.sc.bagWeight.toFixed(2)} lb`;
+    kioskSubtotalEl.textContent = `$${state.sc.subtotal.toFixed(2)}`;
   }
 
   function enterPlayScreen() {
@@ -250,12 +347,23 @@
     resultOverlay.classList.add('hidden');
     hudEl.classList.remove('hidden');
     controlsHint.classList.remove('hidden');
+    if (state.mode === 'selfcheckout') {
+      kioskBar.classList.remove('hidden');
+      controlsHint.innerHTML =
+        '<span>🛒 Pick any item from cart</span><span>🔄 Drag or Scroll/WASD to orient barcode</span><span>⚖️ Place on scale &amp; Tap to Pay</span>';
+      updateKioskReadouts();
+    } else {
+      kioskBar.classList.add('hidden');
+      controlsHint.innerHTML =
+        '<span>👆 Drag/Swipe from belt</span><span>🔄 Drag item or Scroll/WASD to align barcode</span><span>🛍️ Flick to bag (gentle for fragile!)</span>';
+    }
     computeLayout();
     refillBelt();
     updateHud();
   }
 
   function refillBelt() {
+    if (state.mode === 'selfcheckout') return;
     const maxVisible = 4;
     while (state.beltItems.length < maxVisible && state.queue.length > 0) {
       const next = state.queue.shift();
@@ -265,6 +373,128 @@
       next.y = isPortrait ? slotPos.y : zones.belt.y - 40;
       state.beltItems.push(next);
     }
+  }
+
+  function getCartItemPos(item) {
+    const b = zones.belt;
+    const padX = isPortrait ? 24 : 34;
+    const padTop = isPortrait ? 40 : 48;
+    const padBot = 24;
+    const innerX = b.x + (isPortrait ? padX : 34);
+    const innerW = Math.max(80, b.w - (isPortrait ? padX * 2 : 52));
+    const innerY = b.y + padTop;
+    const innerH = Math.max(70, b.h - padTop - padBot);
+    return {
+      x: innerX + (item.cartNormX ?? 0.5) * innerW + (item.cartJostleX || 0),
+      y: innerY + (item.cartNormY ?? 0.5) * innerH + (item.cartJostleY || 0)
+    };
+  }
+
+  function jostleCartAround(originX, originY) {
+    state.sc.cartRattle = 1.0;
+    Audio.playCartRattle();
+    for (const it of state.beltItems) {
+      const dx = it.x - originX;
+      const dy = it.y - originY;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist < 130) {
+        const push = (1 - dist / 130) * 16;
+        it.cartJostleX = (dx / dist) * push + (Math.random() - 0.5) * 6;
+        it.cartJostleY = (dy / dist) * push + (Math.random() - 0.5) * 6;
+      }
+    }
+  }
+
+  function triggerScaleGlitch(reasonText = 'UNEXPECTED ITEM IN BAGGING AREA!') {
+    if (state.sc.scaleAlertActive || state.sc.awaitingPay) return;
+    state.sc.scaleAlertActive = true;
+    Audio.playKioskAlert();
+    state.shake = 7;
+    setKioskPrompt(`⚠️ ${reasonText}`, true);
+    kioskScaleAlert.classList.remove('hidden');
+  }
+
+  function resolveScaleGlitch() {
+    if (!state.sc.scaleAlertActive) return;
+    state.sc.scaleAlertActive = false;
+    kioskScaleAlert.classList.add('hidden');
+    Audio.playScaleTare();
+    state.score += 100;
+    // Refill combo timer slightly so fast reaction feels awesome!
+    if (state.comboTimer > 0) {
+      state.comboTimer = Math.min(state.comboMax, state.comboTimer + 1.4);
+    }
+    setKioskPrompt('SCALE RE-TARED! PLEASE CONTINUE SCANNING', false);
+    spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#22e58b', 14, 180);
+    addPopup('⚖️ SCALE SAVED! +100', zones.bagCenter.x, zones.bagCenter.y - 60, '#fde047', 18);
+  }
+
+  function triggerAttendantCheck(item) {
+    state.sc.attendantPending = true;
+    state.sc.clerkTaps = 0;
+    state.sc.attendantItem = item;
+    Audio.playKioskAlert();
+    clerkProgressText.textContent = 'Wave down the clerk! Tap 3 times (0/3)';
+    setKioskPrompt('🚨 ATTENDANT NEEDED — WAVE DOWN THE CLERK!', true);
+    kioskAttendantAlert.classList.remove('hidden');
+  }
+
+  function handleWaveClerk() {
+    if (!state.sc.attendantPending) return;
+    state.sc.clerkTaps++;
+    Audio.playClerkTap(state.sc.clerkTaps);
+    clerkProgressText.textContent = `Wave down the clerk! Tap 3 times (${state.sc.clerkTaps}/3)`;
+    if (state.sc.clerkTaps >= 3) {
+      const it = state.sc.attendantItem;
+      state.sc.attendantPending = false;
+      state.sc.attendantItem = null;
+      kioskAttendantAlert.classList.add('hidden');
+      if (it) it.attendantApproved = true;
+      Audio.playWeighComplete();
+      state.score += 150;
+      if (state.comboTimer > 0) {
+        state.comboTimer = Math.min(state.comboMax, state.comboTimer + 1.8);
+      }
+      setKioskPrompt('CLERK APPROVED! PLACE ITEM IN BAGGING AREA', false);
+      spawnParticles(zones.scanCenter.x, zones.scanCenter.y, '#38bdf8', 18, 220);
+      addPopup('👍 CLERK APPROVED! +150', zones.scanCenter.x, zones.scanCenter.y - 84, '#38bdf8', 19);
+    }
+  }
+
+  function claimOwnBagBonus() {
+    if (state.sc.ownBagClaimed || state.mode !== 'selfcheckout') return;
+    state.sc.ownBagClaimed = true;
+    state.sc.ownBagTimer = 0;
+    btnOwnBag.classList.add('hidden');
+    Audio.playWeighComplete();
+    state.score += 150;
+    state.timeLeft += 2.5;
+    state.bagBounce = 1;
+    spawnParticles(zones.bagCenter.x, zones.bagCenter.y, '#22e58b', 20, 220);
+    addPopup('♻️ ECO BAG! +150 · +2.5s', zones.bagCenter.x, zones.bagCenter.y - 68, '#34f5a0', 18);
+    setKioskPrompt('ECO BAG DETECTED! +2.5s BONUS TIME', false);
+  }
+
+  function openTapToPay() {
+    if (state.sc.awaitingPay) return;
+    state.sc.awaitingPay = true;
+    state.sc.scaleAlertActive = false;
+    kioskScaleAlert.classList.add('hidden');
+    btnOwnBag.classList.add('hidden');
+    payTotalAmount.textContent = `$${state.sc.subtotal.toFixed(2)}`;
+    setKioskPrompt('ALL ITEMS BAGGED — TAP CARD TO PAY!', false);
+    kioskPayPanel.classList.remove('hidden');
+  }
+
+  function completeTapToPay() {
+    if (!state.sc.awaitingPay) return;
+    state.sc.awaitingPay = false;
+    kioskPayPanel.classList.add('hidden');
+    Audio.playContactlessPay();
+    state.score += 200;
+    spawnParticles(zones.scanCenter.x, zones.scanCenter.y, '#22e58b', 28, 260);
+    addPopup('💳 PAID! +200', zones.scanCenter.x, zones.scanCenter.y - 60, '#34f5a0', 22);
+    finishRun(true);
   }
 
   function getBeltSlotPos(index) {
@@ -423,11 +653,11 @@
 
     if (item.category === 'coupon') {
       state.timeLeft += 2.5;
-      addPopup(`COUPON! +${pts} · +2.5s`, item.x, item.y - 96, '#fde047', 20);
+      addPopup(`COUPON! +${pts} · +2.5s`, item.x, item.y - 128, '#fde047', 20);
     } else {
       const tag = labelOverride ? `${labelOverride} +${pts}` : (isLaserLock ? `SNAP! +${pts}` : `BEEP! +${pts}`);
       const popColor = labelOverride === 'FAST PLU!' ? '#fde047' : (isLaserLock ? '#38bdf8' : '#34f5a0');
-      addPopup(tag, item.x, item.y - 96, popColor, isLaserLock ? 20 : 18);
+      addPopup(tag, item.x, item.y - 128, popColor, isLaserLock ? 20 : 18);
     }
 
     spawnParticles(item.x, item.y, '#22e58b', 14, 190);
@@ -442,6 +672,22 @@
 
     if (state.itemsProcessed >= 2) {
       controlsHint.classList.add('hidden');
+    }
+
+    // Self Check-Out POS updates & Attendant Approval check
+    if (state.mode === 'selfcheckout') {
+      state.sc.subtotal += Math.max(0, item.price || 0);
+      updateKioskReadouts();
+      if (item.needsAttendant && !item.attendantApproved) {
+        if (state.turboActive) {
+          item.attendantApproved = true;
+          addPopup('⚡ TURBO VIP APPROVED!', item.x, item.y - 126, '#38bdf8', 17);
+        } else {
+          triggerAttendantCheck(item);
+          return;
+        }
+      }
+      setKioskPrompt(`SCANNED ${item.shortLabel} ($${item.price.toFixed(2)}) — PLACE IN BAG!`, false);
     }
 
     // In Turbo Lane: auto-launch into the bagging chute cleanly (even fragile lands softly!)
@@ -535,6 +781,25 @@
     if (item.category !== 'coupon') {
       state.itemsProcessed++;
     }
+    if (state.mode === 'selfcheckout') {
+      state.sc.bagWeight += item.weightLbs || 1.0;
+      updateKioskReadouts();
+      state.sc.itemsSinceGlitch++;
+      const remaining = state.beltItems.length + (state.activeItem ? 1 : 0) + state.flyingItems.length;
+      if (
+        remaining > 1 &&
+        !state.turboActive &&
+        state.sc.scaleGlitchesLeft > 0 &&
+        state.sc.itemsSinceGlitch >= 3 &&
+        Math.random() < 0.55
+      ) {
+        state.sc.scaleGlitchesLeft--;
+        state.sc.itemsSinceGlitch = 0;
+        triggerScaleGlitch('UNEXPECTED ITEM IN BAGGING AREA!');
+      } else if (remaining > 0) {
+        setKioskPrompt('WEIGHT VERIFIED ✓ — GRAB NEXT ITEM FROM CART', false);
+      }
+    }
     checkStageCompletion();
   }
 
@@ -544,12 +809,18 @@
       if (remaining === 0) {
         finishRun(true);
       }
+    } else if (state.mode === 'selfcheckout') {
+      const remaining = state.beltItems.length + (state.activeItem ? 1 : 0) + state.flyingItems.length;
+      if (remaining === 0 && !state.sc.awaitingPay) {
+        openTapToPay();
+      }
     }
   }
 
   function finishRun(cleared) {
     state.screen = 'result';
     hidePluPanel();
+    hideAllKioskOverlays();
     turboBanner.classList.add('hidden');
     cleanupBanner.classList.add('hidden');
 
@@ -557,8 +828,9 @@
     state.score += timeBonus;
 
     let stars = 0;
-    if (state.mode === 'express' || state.mode === 'daily') {
-      const target3 = state.mode === 'express' ? state.stage.target3Star : state.dailyMeta.target3Star;
+    if (state.mode === 'express' || state.mode === 'daily' || state.mode === 'selfcheckout') {
+      const target3 =
+        state.mode === 'daily' ? state.dailyMeta.target3Star : state.stage.target3Star;
       if (cleared) {
         stars = 1;
         if (state.brokenCount === 0) stars = 2;
@@ -570,6 +842,13 @@
     if (state.mode === 'express' && state.stage) {
       const prev = saveData.express[state.stage.id] || { stars: 0, score: 0 };
       saveData.express[state.stage.id] = {
+        stars: Math.max(prev.stars, stars),
+        score: Math.max(prev.score, state.score)
+      };
+      persistSave(saveData);
+    } else if (state.mode === 'selfcheckout' && state.stage) {
+      const prev = saveData.selfcheckout[state.stage.id] || { stars: 0, score: 0 };
+      saveData.selfcheckout[state.stage.id] = {
         stars: Math.max(prev.stars, stars),
         score: Math.max(prev.score, state.score)
       };
@@ -604,17 +883,33 @@
       starsEl.textContent = `🔥 ${state.itemsProcessed} ITEMS`;
       nextBtn.classList.add('hidden');
     } else if (cleared) {
-      badge.textContent = state.mode === 'daily' ? 'DAILY CLEARED' : `EXPRESS ${state.stage.id} CLEARED`;
+      badge.textContent =
+        state.mode === 'daily'
+          ? 'DAILY CLEARED'
+          : state.mode === 'selfcheckout'
+            ? `SELF-CHECK ${state.stage.id} PAID`
+            : `EXPRESS ${state.stage.id} CLEARED`;
       badge.className = 'result-badge';
-      title.textContent = stars === 3 ? 'Checkout Legend!' : (stars === 2 ? 'Clean Sweep!' : 'Order Complete!');
+      title.textContent =
+        state.mode === 'selfcheckout'
+          ? (stars === 3 ? 'Self-Checkout Pro!' : 'Thanks for Shopping!')
+          : (stars === 3 ? 'Checkout Legend!' : (stars === 2 ? 'Clean Sweep!' : 'Order Complete!'));
       starsEl.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
 
-      // Show Next Stage button if more Express stages remain
+      // Show Next Stage button if more stages remain in Express or Self Check-Out
       if (state.mode === 'express') {
         const idx = Items.EXPRESS_STAGES.findIndex((s) => s.id === state.stage.id);
         if (idx >= 0 && idx < Items.EXPRESS_STAGES.length - 1) {
           nextBtn.classList.remove('hidden');
           nextBtn.onclick = () => startExpressStage(Items.EXPRESS_STAGES[idx + 1]);
+        } else {
+          nextBtn.classList.add('hidden');
+        }
+      } else if (state.mode === 'selfcheckout') {
+        const idx = Items.SELF_CHECKOUT_STAGES.findIndex((s) => s.id === state.stage.id);
+        if (idx >= 0 && idx < Items.SELF_CHECKOUT_STAGES.length - 1) {
+          nextBtn.classList.remove('hidden');
+          nextBtn.onclick = () => startSelfCheckoutStage(Items.SELF_CHECKOUT_STAGES[idx + 1]);
         } else {
           nextBtn.classList.add('hidden');
         }
@@ -624,7 +919,7 @@
     } else {
       badge.textContent = 'TIME EXPIRED';
       badge.className = 'result-badge fail';
-      title.textContent = 'Lane Backed Up!';
+      title.textContent = state.mode === 'selfcheckout' ? 'Store Closed!' : 'Lane Backed Up!';
       starsEl.textContent = '☆☆☆';
       nextBtn.classList.add('hidden');
     }
@@ -667,6 +962,7 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (state.screen !== 'playing') return;
+    if (state.sc.scaleAlertActive || state.sc.attendantPending || state.sc.awaitingPay) return;
     Audio.init();
     canvas.setPointerCapture(e.pointerId);
     const pos = getPointerPos(e);
@@ -678,15 +974,28 @@
     p.mode = null;
     p.item = null;
 
-    // 1. Check belt items (nearest hit within generous radius)
-    for (let i = 0; i < state.beltItems.length; i++) {
-      const it = state.beltItems[i];
-      const d = Math.hypot(pos.x - it.x, pos.y - it.y);
-      if (d < 56) {
-        p.item = it;
-        p.mode = it.category === 'divider' ? 'drag-divider' : 'grab-belt';
-        Audio.playGrab();
-        return;
+    // 1. Check belt / shopping cart items (in self-checkout, top-of-pile first!)
+    if (state.mode === 'selfcheckout') {
+      for (let i = state.beltItems.length - 1; i >= 0; i--) {
+        const it = state.beltItems[i];
+        const d = Math.hypot(pos.x - it.x, pos.y - it.y);
+        if (d < 46) {
+          p.item = it;
+          p.mode = 'grab-belt';
+          jostleCartAround(it.x, it.y);
+          return;
+        }
+      }
+    } else {
+      for (let i = 0; i < state.beltItems.length; i++) {
+        const it = state.beltItems[i];
+        const d = Math.hypot(pos.x - it.x, pos.y - it.y);
+        if (d < 56) {
+          p.item = it;
+          p.mode = it.category === 'divider' ? 'drag-divider' : 'grab-belt';
+          Audio.playGrab();
+          return;
+        }
       }
     }
 
@@ -780,6 +1089,13 @@
       }
     } else if (p.mode === 'grab-belt' && p.item) {
       const idx = state.beltItems.indexOf(p.item);
+      // In Self Check-Out, dropping an UNSCANNED item directly into the bagging scale triggers the classic alert!
+      if (state.mode === 'selfcheckout' && inRect(p.x, p.y, zones.bag)) {
+        triggerScaleGlitch('UNSCANNED ITEM IN BAGGING AREA!');
+        p.mode = null;
+        p.item = null;
+        return;
+      }
       const quickTapOrSwipe =
         inRect(p.x, p.y, zones.scan) ||
         (!isPortrait && dxTotal > 38) ||
@@ -789,7 +1105,18 @@
       if (quickTapOrSwipe && !state.activeItem && idx >= 0) {
         state.beltItems.splice(idx, 1);
         activateItemOnScanner(p.item);
+        if (state.mode === 'selfcheckout') {
+          setKioskPrompt(
+            p.item.category === 'produce'
+              ? `WEIGHING ${p.item.shortLabel} — ENTER PLU ${p.item.plu}`
+              : `ORIENT ${p.item.shortLabel} BARCODE TOWARD LASER`,
+            false
+          );
+        }
         refillBelt();
+      } else if (quickTapOrSwipe && state.activeItem && state.mode === 'selfcheckout') {
+        Audio.playError();
+        setKioskPrompt('PLEASE PLACE CURRENT ITEM IN BAGGING AREA FIRST!', true);
       }
     } else if (p.mode === 'drag-scanned' && p.item) {
       const towardBag = isPortrait
@@ -826,6 +1153,25 @@
   window.addEventListener('keydown', (e) => {
     state.keysDown[e.code] = true;
     if (state.screen !== 'playing') return;
+
+    // Self Check-Out keyboard shortcuts for kiosk prompts (Space / Enter)
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (state.sc.awaitingPay) {
+        e.preventDefault();
+        completeTapToPay();
+        return;
+      }
+      if (state.sc.scaleAlertActive) {
+        e.preventDefault();
+        resolveScaleGlitch();
+        return;
+      }
+      if (state.sc.attendantPending) {
+        e.preventDefault();
+        handleWaveClerk();
+        return;
+      }
+    }
 
     // Produce PLU numeric keys
     if (state.activeItem && state.activeItem.category === 'produce' && !state.activeItem.scanned) {
@@ -887,6 +1233,22 @@
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 42);
     if (state.bagBounce > 0) state.bagBounce = Math.max(0, state.bagBounce - dt * 5);
     if (state.scanFlash > 0) state.scanFlash = Math.max(0, state.scanFlash - dt * 3.5);
+    if (state.sc.cartRattle > 0) state.sc.cartRattle = Math.max(0, state.sc.cartRattle - dt * 4.5);
+
+    // Self Check-Out "Bring Your Own Bag?" pop-bonus window
+    if (state.mode === 'selfcheckout' && !state.sc.awaitingPay) {
+      if (!state.sc.ownBagOffered && state.elapsed >= 2.2) {
+        state.sc.ownBagOffered = true;
+        state.sc.ownBagTimer = 6.0;
+        btnOwnBag.classList.remove('hidden');
+      }
+      if (state.sc.ownBagTimer > 0) {
+        state.sc.ownBagTimer -= dt;
+        if (state.sc.ownBagTimer <= 0) {
+          btnOwnBag.classList.add('hidden');
+        }
+      }
+    }
 
     if (state.cleanupTimer > 0) {
       state.cleanupTimer = Math.max(0, state.cleanupTimer - dt);
@@ -929,13 +1291,21 @@
       }
     }
 
-    // Smoothly glide belt items into their conveyor slots & tick coupon expiry
+    // Smoothly glide belt or shopping cart items into their positions & tick coupon expiry
     for (let i = state.beltItems.length - 1; i >= 0; i--) {
       const it = state.beltItems[i];
       if (state.pointer.down && state.pointer.item === it) continue;
-      const target = getBeltSlotPos(i);
-      it.x += (target.x - it.x) * Math.min(1, dt * 10);
-      it.y += (target.y - it.y) * Math.min(1, dt * 10);
+      if (state.mode === 'selfcheckout') {
+        it.cartJostleX = (it.cartJostleX || 0) * Math.pow(0.84, dt * 60);
+        it.cartJostleY = (it.cartJostleY || 0) * Math.pow(0.84, dt * 60);
+        const target = getCartItemPos(it);
+        it.x += (target.x - it.x) * Math.min(1, dt * 12);
+        it.y += (target.y - it.y) * Math.min(1, dt * 12);
+      } else {
+        const target = getBeltSlotPos(i);
+        it.x += (target.x - it.x) * Math.min(1, dt * 10);
+        it.y += (target.y - it.y) * Math.min(1, dt * 10);
+      }
 
       if (it.couponLife !== null) {
         it.couponLife -= dt;
@@ -1090,16 +1460,29 @@
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
 
-    drawConveyorZone();
+    if (state.mode === 'selfcheckout') {
+      drawShoppingCartZone();
+    } else {
+      drawConveyorZone();
+    }
     drawScannerZone();
     drawBaggingZone();
     drawDividerTray();
 
-    // Draw items on conveyor belt (skip currently dragged one so we draw it on top)
-    for (let i = state.beltItems.length - 1; i >= 0; i--) {
-      const it = state.beltItems[i];
-      if (state.pointer.down && state.pointer.item === it) continue;
-      R3D.drawItem3D(ctx, it, it.x, it.y, isPortrait ? 30 : 38, { showBadges: true });
+    // Draw items on conveyor belt OR piled inside shopping cart
+    if (state.mode === 'selfcheckout') {
+      const cartItemScale = isPortrait ? 24 : 30;
+      for (let i = 0; i < state.beltItems.length; i++) {
+        const it = state.beltItems[i];
+        if (state.pointer.down && state.pointer.item === it) continue;
+        R3D.drawItem3D(ctx, it, it.x, it.y, cartItemScale, { showBadges: i >= state.beltItems.length - 4 });
+      }
+    } else {
+      for (let i = state.beltItems.length - 1; i >= 0; i--) {
+        const it = state.beltItems[i];
+        if (state.pointer.down && state.pointer.item === it) continue;
+        R3D.drawItem3D(ctx, it, it.x, it.y, isPortrait ? 30 : 38, { showBadges: true });
+      }
     }
 
     // Draw active item in Scan Zone
@@ -1220,6 +1603,102 @@
     ctx.restore();
   }
 
+  function drawShoppingCartZone() {
+    const b = zones.belt;
+    ctx.save();
+    // Subtle metallic rattle shake when pulling an item from the cart!
+    if (state.sc.cartRattle > 0.02) {
+      const rx = Math.sin(state.sc.cartRattle * 38) * state.sc.cartRattle * 4.5;
+      const ry = Math.cos(state.sc.cartRattle * 31) * state.sc.cartRattle * 3.0;
+      ctx.translate(rx, ry);
+    }
+
+    // Shopping cart rubber caster wheel corners peeking out
+    ctx.fillStyle = '#0b1017';
+    for (const [wx, wy] of [
+      [b.x + 8, b.y + 8],
+      [b.x + b.w - 8, b.y + 8],
+      [b.x + 8, b.y + b.h - 8],
+      [b.x + b.w - 8, b.y + b.h - 8]
+    ]) {
+      ctx.beginPath();
+      ctx.arc(wx, wy, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bright red ergonomic cart push handle bar
+    ctx.fillStyle = '#dc2626';
+    if (isPortrait) {
+      R3D.roundRect(ctx, b.x + 18, b.y + 2, b.w - 36, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(b.x + 30, b.y + 5, b.w - 60, 2);
+    } else {
+      R3D.roundRect(ctx, b.x + 2, b.y + 24, 14, b.h - 48, 7);
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(b.x + 6, b.y + 38, 2, b.h - 76);
+    }
+
+    // Metallic chrome basket body
+    const bx = isPortrait ? b.x + 4 : b.x + 18;
+    const by = isPortrait ? b.y + 14 : b.y + 4;
+    const bw = isPortrait ? b.w - 8 : b.w - 22;
+    const bh = isPortrait ? b.h - 18 : b.h - 8;
+
+    ctx.fillStyle = '#141f2d';
+    R3D.roundRect(ctx, bx, by, bw, bh, 14);
+    ctx.fill();
+
+    // Wire-mesh basket lattice floor
+    ctx.save();
+    R3D.roundRect(ctx, bx + 4, by + 4, bw - 8, bh - 8, 10);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1.4;
+    const step = 20;
+    for (let x = bx; x < bx + bw; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, by);
+      ctx.lineTo(x, by + bh);
+      ctx.stroke();
+    }
+    for (let y = by; y < by + bh; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(bx, y);
+      ctx.lineTo(bx + bw, y);
+      ctx.stroke();
+    }
+    // Subtle dark basket inner depth gradient
+    const innerGrad = ctx.createRadialGradient(
+      bx + bw * 0.5, by + bh * 0.5, Math.min(bw, bh) * 0.1,
+      bx + bw * 0.5, by + bh * 0.5, Math.max(bw, bh) * 0.7
+    );
+    innerGrad.addColorStop(0, 'rgba(15,23,42,0)');
+    innerGrad.addColorStop(1, 'rgba(5,10,18,0.55)');
+    ctx.fillStyle = innerGrad;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.restore();
+
+    // Heavy chrome basket rim
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3.5;
+    R3D.roundRect(ctx, bx, by, bw, bh, 14);
+    ctx.stroke();
+
+    // Cart header pill
+    const leftCount = state.beltItems.length;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '900 11px JetBrains Mono, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`🛒 YOUR CART (${leftCount})`, bx + 12, by + 20);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 10px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(leftCount > 0 ? 'PICK ANY ITEM!' : 'EMPTY ✓', bx + bw - 12, by + 20);
+    ctx.restore();
+  }
+
   function drawScannerZone() {
     const s = zones.scan;
     const sc = zones.scanCenter;
@@ -1278,7 +1757,11 @@
       ctx.fillStyle = 'rgba(148,163,184,0.65)';
       ctx.font = '800 13px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(isPortrait ? 'SWIPE ITEM DOWN HERE TO SCAN' : 'SWIPE OR CLICK BELT ITEM TO SCAN', sc.x, sc.y + 4);
+      const promptMsg =
+        state.mode === 'selfcheckout'
+          ? (isPortrait ? 'GRAB ANY ITEM FROM CART ABOVE' : 'GRAB ANY ITEM FROM YOUR CART')
+          : (isPortrait ? 'SWIPE ITEM DOWN HERE TO SCAN' : 'SWIPE OR CLICK BELT ITEM TO SCAN');
+      ctx.fillText(promptMsg, sc.x, sc.y + 4);
     }
 
     ctx.restore();
@@ -1369,40 +1852,48 @@
     ctx.fillStyle = '#16202e';
     R3D.roundRect(ctx, g.x, g.y, g.w, g.h, 16);
     ctx.fill();
-    ctx.strokeStyle = state.activeItem && state.activeItem.scanned ? '#22e58b' : '#2c3d54';
-    ctx.lineWidth = state.activeItem && state.activeItem.scanned ? 3 : 2;
+    const isScaleAlert = state.mode === 'selfcheckout' && state.sc.scaleAlertActive;
+    ctx.strokeStyle = isScaleAlert
+      ? '#ffb830'
+      : (state.activeItem && state.activeItem.scanned ? '#22e58b' : '#2c3d54');
+    ctx.lineWidth = isScaleAlert || (state.activeItem && state.activeItem.scanned) ? 3 : 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = isScaleAlert ? '#ffb830' : '#94a3b8';
     ctx.font = '800 11px JetBrains Mono, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('🛍️ BAGGING CHUTE', gc.x, g.y + 22);
+    ctx.fillText(
+      state.mode === 'selfcheckout' ? '⚖️ BAGGING SCALE' : '🛍️ BAGGING CHUTE',
+      gc.x,
+      g.y + 22
+    );
 
-    // Kraft grocery bag visual with juicy squash-and-stretch bounce!
+    // Kraft grocery bag OR green reusable Eco Tote (if Own Bag bonus claimed!)
     const bounce = Math.sin(state.bagBounce * Math.PI) * 0.14;
     ctx.save();
     ctx.translate(gc.x, gc.y + 6);
     ctx.scale(1 + bounce, 1 - bounce * 0.7);
     const bw = Math.min(130, g.w * 0.68);
     const bh = Math.min(115, g.h * 0.56);
+    const eco = state.mode === 'selfcheckout' && state.sc.ownBagClaimed;
 
     // Bag handles
-    ctx.strokeStyle = '#d97706';
+    ctx.strokeStyle = eco ? '#34d399' : '#d97706';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.arc(0, -bh * 0.48, bw * 0.22, Math.PI, 0);
     ctx.stroke();
 
     // Bag body
-    ctx.fillStyle = '#b47b44';
+    ctx.fillStyle = eco ? '#059669' : '#b47b44';
     R3D.roundRect(ctx, -bw / 2, -bh / 2, bw, bh, 10);
     ctx.fill();
-    ctx.strokeStyle = '#784c23';
+    ctx.strokeStyle = eco ? '#064e3b' : '#784c23';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     // Bag opening rim
-    ctx.fillStyle = '#5c3818';
+    ctx.fillStyle = eco ? '#064e3b' : '#5c3818';
     R3D.roundRect(ctx, -bw * 0.44, -bh * 0.44, bw * 0.88, bh * 0.24, 6);
     ctx.fill();
 
@@ -1410,8 +1901,20 @@
     ctx.font = '20px sans-serif';
     ctx.textAlign = 'center';
     const peek = state.baggedIcons.slice(-4).join(' ');
-    ctx.fillText(peek || '🛒', 0, bh * 0.16);
+    ctx.fillText(peek || (eco ? '♻️' : '🛒'), 0, bh * 0.16);
     ctx.restore();
+
+    // Live scale weight footer in Self Check-Out mode
+    if (state.mode === 'selfcheckout') {
+      ctx.fillStyle = isScaleAlert ? '#ffb830' : '#22e58b';
+      ctx.font = '800 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        isScaleAlert ? '⚠ SCALE ERROR' : `SENSOR: ${state.sc.bagWeight.toFixed(2)} lb ✓`,
+        gc.x,
+        g.y + g.h - 14
+      );
+    }
 
     ctx.restore();
   }
@@ -1460,6 +1963,31 @@
       grid.appendChild(card);
     }
 
+    // Self Check-Out Stage Cards
+    const scGrid = document.getElementById('selfcheckout-stage-list');
+    if (scGrid) {
+      scGrid.innerHTML = '';
+      for (const st of Items.SELF_CHECKOUT_STAGES) {
+        const rec = saveData.selfcheckout[st.id] || { stars: 0, score: 0 };
+        const card = document.createElement('button');
+        card.className = 'stage-card';
+        card.innerHTML = `
+          <div class="stage-top">
+            <span class="stage-code">${st.id}</span>
+            <span class="stage-stars">${'★'.repeat(rec.stars)}${'☆'.repeat(3 - rec.stars)}</span>
+          </div>
+          <div class="stage-title">${st.name}</div>
+          <div class="stage-desc">${st.desc}</div>
+          <div class="stage-meta">
+            <span>🛒 ${st.items.length} items · ${st.timeLimit}s</span>
+            <span>${rec.score ? rec.score.toLocaleString() + ' pts' : '3★ ' + st.target3Star}</span>
+          </div>
+        `;
+        card.addEventListener('click', () => startSelfCheckoutStage(st));
+        scGrid.appendChild(card);
+      }
+    }
+
     document.getElementById('rush-best-score').textContent = (saveData.rush.score || 0).toLocaleString();
     document.getElementById('rush-best-wave').textContent = saveData.rush.wave || 0;
 
@@ -1483,10 +2011,17 @@
   document.getElementById('btn-start-rush').addEventListener('click', startRushHour);
   document.getElementById('btn-start-daily').addEventListener('click', startDailyChallenge);
 
+  // Self Check-Out Kiosk event button listeners
+  btnOwnBag.addEventListener('click', claimOwnBagBonus);
+  btnRetareScale.addEventListener('click', resolveScaleGlitch);
+  btnWaveClerk.addEventListener('click', handleWaveClerk);
+  btnTapPay.addEventListener('click', completeTapToPay);
+
   document.getElementById('btn-menu').addEventListener('click', () => {
     state.screen = 'menu';
     hudEl.classList.add('hidden');
     hidePluPanel();
+    hideAllKioskOverlays();
     turboBanner.classList.add('hidden');
     cleanupBanner.classList.add('hidden');
     resultOverlay.classList.add('hidden');
@@ -1500,6 +2035,7 @@
 
   document.getElementById('btn-replay').addEventListener('click', () => {
     if (state.mode === 'express' && state.stage) startExpressStage(state.stage);
+    else if (state.mode === 'selfcheckout' && state.stage) startSelfCheckoutStage(state.stage);
     else if (state.mode === 'daily') startDailyChallenge();
     else startRushHour();
   });

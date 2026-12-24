@@ -275,6 +275,35 @@
       price: -2.0,
       basePoints: 250,
       colors: { primary: '#facc15', secondary: '#0f172a', accent: '#fef08a', text: '#0f172a' }
+    },
+    cider: {
+      id: 'cider',
+      name: 'Sparkling Cider 4-Pk',
+      shortLabel: 'CIDER 4PK',
+      emoji: '🍾',
+      category: 'attendant',
+      shape: 'cylinder',
+      dims: [0.76, 1.52, 0.76],
+      price: 7.99,
+      basePoints: 225,
+      needsAttendant: true,
+      fragile: true,
+      glass: true,
+      maxSafeSpeed: 520,
+      colors: { primary: '#15803d', secondary: '#eab308', accent: '#fef08a', text: '#ffffff' }
+    },
+    mystery: {
+      id: 'mystery',
+      name: 'Manager Clearance Box',
+      shortLabel: 'CLEARANCE!',
+      emoji: '🏷️',
+      category: 'attendant',
+      shape: 'box',
+      dims: [1.22, 1.08, 0.76],
+      price: 5.99,
+      basePoints: 225,
+      needsAttendant: true,
+      colors: { primary: '#ea580c', secondary: '#fde047', accent: '#ffedd5', text: '#7c2d12' }
     }
   };
 
@@ -321,6 +350,40 @@
     }
   ];
 
+  // Self Check-Out Mode: Jumbled shopping cart trips with kiosk quirks & Tap-to-Pay!
+  const SELF_CHECKOUT_STAGES = [
+    {
+      id: 'SC-1',
+      name: 'Quick Basket',
+      desc: 'Pull 8 jumbled items from your shopping cart in any order, spin to scan, bag on the scale & Tap to Pay!',
+      timeLimit: 50,
+      target3Star: 2100,
+      scaleGlitches: 1,
+      items: ['cereal', 'soda', 'milk', 'eggs', 'bananas', 'pasta', 'soup', 'chips']
+    },
+    {
+      id: 'SC-2',
+      name: 'Sunday Cart',
+      desc: '12 piled groceries! Strategize around fragile glass & produce PLUs, survive flaky scale glitches & wave down the clerk!',
+      timeLimit: 68,
+      target3Star: 3900,
+      scaleGlitches: 2,
+      items: ['cereal', 'marinara', 'chips', 'avocado', 'soda', 'eggs', 'mystery', 'milk', 'apple', 'peas', 'pasta', 'cake']
+    },
+    {
+      id: 'SC-3',
+      name: 'Holiday Mega-Cart',
+      desc: '16 chaotic cart items! Master cart-picking order, Turbo Lane auto-weigh, clerk overrides & lightning Tap-to-Pay!',
+      timeLimit: 84,
+      target3Star: 5800,
+      scaleGlitches: 3,
+      items: [
+        'cereal', 'soda', 'cider', 'eggs', 'bananas', 'chips', 'marinara', 'soup',
+        'dragonfruit', 'peas', 'cake', 'milk', 'mystery', 'orange', 'bulbs', 'pasta'
+      ]
+    }
+  ];
+
   let nextUid = 1;
 
   function makeItemInstance(templateId, rng = Math.random) {
@@ -341,6 +404,9 @@
       ...tpl,
       crinkled: Boolean(tpl.crinkled),
       fragile: Boolean(tpl.fragile),
+      needsAttendant: Boolean(tpl.needsAttendant),
+      attendantApproved: !tpl.needsAttendant,
+      weightLbs: tpl.weight ? parseFloat(tpl.weight) : Number((0.45 + rng() * 1.9).toFixed(2)),
       scanned: false,
       bagged: false,
       broken: false,
@@ -377,6 +443,31 @@
   function buildExpressQueue(stage) {
     const rng = createRng('express-' + stage.id + '-' + Date.now());
     return stage.items.map((id) => makeItemInstance(id, rng));
+  }
+
+  function buildSelfCheckoutCart(stage) {
+    const rng = createRng('selfcheckout-' + stage.id + '-' + Date.now());
+    // Shuffle item pile so every shopping cart feels organically tossed together!
+    const ids = [...stage.items];
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    return ids.map((id, idx) => {
+      const inst = makeItemInstance(id, rng);
+      // Normalized position inside shopping cart basket (0.14..0.86) with organic scatter & pile depth
+      const cols = 3;
+      const rows = Math.ceil(ids.length / cols);
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      inst.cartNormX = Math.max(0.16, Math.min(0.84, (col + 0.5) / cols + (rng() - 0.5) * 0.24));
+      inst.cartNormY = Math.max(0.18, Math.min(0.86, (row + 0.5) / Math.max(2, rows) + (rng() - 0.5) * 0.22));
+      inst.cartTilt = (rng() - 0.5) * 0.45;
+      inst.cartJostleX = 0;
+      inst.cartJostleY = 0;
+      inst.cartLayer = idx;
+      return inst;
+    });
   }
 
   function buildDailyQueue() {
@@ -446,10 +537,12 @@
   global.ScanItems = {
     CATALOG,
     EXPRESS_STAGES,
+    SELF_CHECKOUT_STAGES,
     createRng,
     getTodayKey,
     makeItemInstance,
     buildExpressQueue,
+    buildSelfCheckoutCart,
     buildDailyQueue,
     buildRushWave
   };

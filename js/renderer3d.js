@@ -568,6 +568,8 @@
       const badgeY = cy - scale * 1.05;
       if (item.scanned) {
         drawPill(ctx, cx, badgeY, '✓ SCANNED', '#22e58b', '#052014');
+      } else if (item.needsAttendant && !item.attendantApproved) {
+        drawPill(ctx, cx, badgeY, '🚨 CLERK CHECK', '#f87171', '#2b0608');
       } else if (item.fragile) {
         drawPill(ctx, cx, badgeY, '⚠ FRAGILE', '#ffb830', '#1c1102');
       } else if (item.crinkled) {
